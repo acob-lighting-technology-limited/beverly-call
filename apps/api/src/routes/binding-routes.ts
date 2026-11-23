@@ -5,7 +5,7 @@ import { requireRole } from '../auth/guards.js'
 import { auditAs } from '../audit/audit-request.js'
 import { BeverlyError, phoneTail } from '../beverly/beverly-api.js'
 import { beverlyData } from '../beverly/beverly-data.js'
-import { africasTalking } from '../telephony/provider.js'
+import { createCarrier } from '../telephony/index.js'
 import { sendLoggedSms } from '../notify/sms.js'
 
 interface Row {
@@ -31,7 +31,7 @@ const toBinding = (r: Row, decider: string | null): PhoneBinding => ({
 export const bindingRoutes = ({ env, pool, fetchImpl, provider }: AppDeps): FastifyPluginAsync => async (app) => {
   const staff = requireRole('agent', 'supervisor', 'admin')
   const lead = requireRole('supervisor', 'admin')
-  const carrier = provider ?? africasTalking(env, fetchImpl)
+  const carrier = provider ?? createCarrier(env, fetchImpl).provider
 
   app.post('/bindings', { preHandler: staff }, async (req, reply) => {
     const body = createBindingSchema.safeParse(req.body)

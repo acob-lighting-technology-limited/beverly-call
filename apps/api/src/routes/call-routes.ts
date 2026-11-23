@@ -5,7 +5,8 @@ import { requireRole } from '../auth/guards.js'
 import { auditAs } from '../audit/audit-request.js'
 import { BeverlyError, phoneTail } from '../beverly/beverly-api.js'
 import { beverlyData } from '../beverly/beverly-data.js'
-import { africasTalking, ProviderUnavailable } from '../telephony/provider.js'
+import { ProviderUnavailable } from '../telephony/provider.js'
+import { createCarrier } from '../telephony/index.js'
 import { clientNameFor } from './presence-routes.js'
 import { notify, webPushSender } from '../notify/notify.js'
 import { hm } from '../time.js'
@@ -18,7 +19,7 @@ interface CallRow { id: string; caller_number: string; started_at: Date; languag
 /** Live call state, notes, transfer, wrap-up and the browser softphone token. Only the call's own agent may act on it. */
 export const callRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): FastifyPluginAsync => async (app) => {
   const agent = requireRole('agent', 'supervisor')
-  const carrier = provider ?? africasTalking(env, fetchImpl)
+  const carrier = provider ?? createCarrier(env, fetchImpl).provider
   const send = push === undefined ? webPushSender(env) : push
 
   const owned = async (callId: string, userId: string): Promise<CallRow | null> => {

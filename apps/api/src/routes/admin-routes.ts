@@ -9,7 +9,7 @@ import { requireRole } from '../auth/guards.js'
 import { storageBackend } from '../storage/index.js'
 import { auditAs } from '../audit/audit-request.js'
 import { verifyStoredChain } from '../audit/audit-log.js'
-import { africasTalking } from '../telephony/provider.js'
+import { createCarrier, webhookSecret } from '../telephony/index.js'
 import { beverlyData } from '../beverly/beverly-data.js'
 
 const SETTINGS: Record<string, { schema: ZodTypeAny; fallback: unknown }> = {
@@ -25,7 +25,7 @@ const SETTINGS: Record<string, { schema: ZodTypeAny; fallback: unknown }> = {
 /** Admin configuration, health and evidence. Reads are open to supervisors where they need them; writes are admin only. */
 export const adminRoutes = ({ env, pool, fetchImpl, provider }: AppDeps): FastifyPluginAsync => async (app) => {
   const f = fetchImpl ?? fetch
-  const carrier = provider ?? africasTalking(env, fetchImpl)
+  const carrier = provider ?? createCarrier(env, fetchImpl).provider
   const admin = requireRole('admin')
 
   app.get<{ Params: { key: string } }>('/admin/settings/:key', { preHandler: requireRole('supervisor', 'admin') }, async (req, reply) => {
@@ -76,10 +76,11 @@ export const adminRoutes = ({ env, pool, fetchImpl, provider }: AppDeps): Fastif
       const r = await f(`${env.BEVERLY_AUTH_URL}/auth/v1/health`, { headers: { apikey: env.BEVERLY_AUTH_ANON_KEY } })
       out.push({ name: 'Beverly sign-on', ok: r.ok, detail: r.ok ? 'Connected' : `HTTP ${r.status}` })
     } catch { out.push({ name: 'Beverly sign-on', ok: false, detail: 'Unreachable' }) }
-    const hb = await pool.query<{ last_seen: Date }>(`select last_seen from call_centre.webhook_heartbeat where provider = 'africastalking'`)
+    const secret = webhookSecret(env)
+    const hb = await pool.query<{ last_seen: Date }>(`select last_seen from call_centre.webhook_heartbeat where provider = $1`, [createCarrier(env, f).webhooks.heartbeatName])
     const seen = hb.rows[0]?.last_seen
-    out.push({ name: 'Carrier webhooks', ok: Boolean(env.AT_WEBHOOK_SECRET) && Boolean(seen), detail: !env.AT_WEBHOOK_SECRET ? 'Secret not set' : seen ? `Last event ${seen.toISOString()}` : 'Test needed: no events yet' })
-    out.push({ name: 'Carrier API (SMS, calls, softphone)', ok: carrier.configured, detail: carrier.configured ? 'Credentials set' : 'AT_API_KEY or AT_USERNAME not set' })
+    out.push({ name: 'Carrier webhooks', ok: Boolean(secret) && Boolean(seen), detail: !secret ? 'Secret not set' : seen ? `Last event ${seen.toISOString()}` : 'Test needed: no events yet' })
+    out.push({ name: 'Carrier API (SMS, calls, softphone)', ok: carrier.configured, detail: carrier.configured ? 'Credentials set' : 'Carrier API credentials not set' })
     const backend = storageBackend(env)
     out.push({ name: 'Recording storage', ok: backend !== null, detail: backend === 'sharepoint' ? 'Configured (SharePoint)' : backend === 'supabase' ? 'Configured (Supabase Storage)' : 'Not configured' })
     out.push({ name: 'Push alerts', ok: Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY), detail: env.VAPID_PUBLIC_KEY ? 'Configured' : 'VAPID keys not set' })

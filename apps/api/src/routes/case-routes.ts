@@ -5,7 +5,7 @@ import type { AppDeps } from '../app.js'
 import { requireRole } from '../auth/guards.js'
 import { auditAs } from '../audit/audit-request.js'
 import { staffNames } from '../beverly/staff-directory.js'
-import { africasTalking } from '../telephony/provider.js'
+import { createCarrier } from '../telephony/index.js'
 import { resolvedSms, sendLoggedSms } from '../notify/sms.js'
 import { notify, webPushSender, type PushSender } from '../notify/notify.js'
 import { assigneeList, assignablesOf, callStaff, leadsOf, type Staffer } from '../cases/case-staff.js'
@@ -60,7 +60,7 @@ const toCase = (r: TicketRow, comments: CommentRow[], events: EventRow[], names:
 export const caseRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): FastifyPluginAsync => async (app) => {
   const staff = requireRole('agent', 'supervisor', 'admin')
   const lead = requireRole('supervisor', 'admin')
-  const carrier = provider ?? africasTalking(env, fetchImpl)
+  const carrier = provider ?? createCarrier(env, fetchImpl).provider
   const send: PushSender | null = push === undefined ? webPushSender(env) : push
 
   async function load(rows: TicketRow[], token: string): Promise<SupportCase[]> {

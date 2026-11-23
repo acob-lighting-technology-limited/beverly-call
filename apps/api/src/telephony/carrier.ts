@@ -1,0 +1,81 @@
+import { timingSafeEqual } from 'node:crypto'
+import type { CommunicationsProvider } from './provider.js'
+
+/**
+ * The carrier seam. Two halves, both swappable:
+ *  - `provider` is outbound: send an SMS, place a call, mint a softphone token (see CommunicationsProvider).
+ *  - `webhooks` is inbound: authenticate and parse the carrier's callbacks into neutral events, and turn the
+ *    routing decision (a CallAction) back into whatever the carrier expects as the reply.
+ * webhook-routes.ts talks only to these neutral types. It never sees XML, JSON verbs or a carrier field name.
+ */
+
+/** One voice callback, in the app's own terms. */
+export interface CallEvent {
+  sessionId: string
+  active: boolean
+  direction: 'inbound' | 'outbound'
+  callerNumber: string
+  durationSeconds: number
+  recordingUrl?: string
+  dtmfDigits?: string
+  costNgn?: number
+  /** The caller was asked to press a digit and the carrier reports silence. Lets a carrier that re-posts on timeout end the call instead of looping the menu. */
+  gatherTimedOut?: boolean
+}
+
+/** An incoming text message. */
+export interface SmsEvent { from: string; text: string }
+
+/** What the routing logic wants the carrier to do next. */
+export type CallAction =
+  | { kind: 'language_menu'; callbackUrl: string }
+  | { kind: 'dial_agent'; clientName: string; callerId?: string }
+  | { kind: 'no_agent' }
+  | { kind: 'nothing' }
+
+/** The HTTP answer for the carrier. */
+export interface WebhookReply { contentType: string; body: string }
+
+export interface WebhookRequest { headers: Record<string, unknown>; query: unknown }
+
+export interface CarrierWebhooks {
+  /** URL segment: routes are mounted at /api/webhooks/<id>/voice and /api/webhooks/<id>/sms. */
+  readonly id: string
+  /** Value stored in call_centre.webhook_heartbeat.provider. */
+  readonly heartbeatName: string
+  /** Shared secret (or signature) check. Webhooks are refused when this returns false. */
+  authorised(req: WebhookRequest): boolean
+  parseCall(body: unknown): CallEvent | null
+  /** Carriers without inbound SMS return null; the SMS route then answers 400. */
+  parseSms(body: unknown): SmsEvent | null
+  /**
+   * Turn the routing decision into the carrier's reply. Carriers that answer in the HTTP response (Africa's Talking
+   * XML, Jambonz JSON) just render it. A carrier driven by API commands (Infobip Calls) would issue those commands
+   * here and return an empty 200.
+   */
+  reply(action: CallAction, ev: CallEvent): Promise<WebhookReply>
+}
+
+export interface Carrier {
+  provider: CommunicationsProvider
+  webhooks: CarrierWebhooks
+}
+
+/** Constant-time check of the shared secret. */
+export function secretMatches(given: string | undefined, expected: string | undefined): boolean {
+  if (!given || !expected) return false
+  const a = Buffer.from(given)
+  const b = Buffer.from(expected)
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+
+/** Secret from the `x-webhook-secret` header or the `?secret=` query, the two ways carriers can be told to send it. */
+export function secretFrom(req: WebhookRequest): string | undefined {
+  return (req.headers['x-webhook-secret'] as string | undefined) ?? (req.query as { secret?: string } | null)?.secret
+}
+
+/** A rating reply is a single digit 1 to 5, optionally with spaces or a full stop. */
+export function parseRating(text: string): number | null {
+  const m = /^\s*([1-5])\s*\.?\s*$/.exec(text)
+  return m ? Number(m[1]) : null
+}

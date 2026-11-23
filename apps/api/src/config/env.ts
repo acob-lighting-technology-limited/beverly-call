@@ -40,6 +40,22 @@ const envSchema = z.object({
   AT_API_KEY: z.string().min(1).optional(),
   AT_USERNAME: z.string().min(1).optional(),
   AT_VIRTUAL_NUMBER: z.string().min(5).optional(),
+  /** Which carrier handles voice (and SMS unless SMS_PROVIDER says otherwise). Default africastalking. */
+  TELEPHONY_PROVIDER: z.enum(['africastalking', 'jambonz']).default('africastalking'),
+  /** Send texts through a different carrier than voice, for example when voice runs on Jambonz. */
+  SMS_PROVIDER: z.enum(['africastalking', 'infobip']).optional(),
+  /** Shared secret any carrier sends on callbacks. Falls back to AT_WEBHOOK_SECRET. */
+  CARRIER_WEBHOOK_SECRET: z.string().min(16).optional(),
+  /** Jambonz REST API and the SIP domain agent softphones register on. */
+  JAMBONZ_API_URL: z.string().url().optional(),
+  JAMBONZ_ACCOUNT_SID: z.string().min(1).optional(),
+  JAMBONZ_API_KEY: z.string().min(1).optional(),
+  JAMBONZ_APPLICATION_SID: z.string().min(1).optional(),
+  JAMBONZ_AGENT_DOMAIN: z.string().min(1).optional(),
+  /** Infobip SMS (base URL such as https://xxxxx.api.infobip.com). */
+  INFOBIP_BASE_URL: z.string().url().optional(),
+  INFOBIP_API_KEY: z.string().min(1).optional(),
+  INFOBIP_SENDER: z.string().min(1).max(16).optional(),
   /** Public base URL of this API, used to build carrier callback URLs. */
   API_PUBLIC_URL: z.string().url().optional(),
   /** Web Push (VAPID). Push alerts are disabled when unset. */

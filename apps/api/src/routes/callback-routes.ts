@@ -3,7 +3,8 @@ import { createCallbackSchema, rescheduleSchema, type CallbackFull } from '@beve
 import type { AppDeps } from '../app.js'
 import { requireRole } from '../auth/guards.js'
 import { auditAs } from '../audit/audit-request.js'
-import { africasTalking, ProviderUnavailable } from '../telephony/provider.js'
+import { ProviderUnavailable } from '../telephony/provider.js'
+import { createCarrier } from '../telephony/index.js'
 import { TZ, hm, lagosDate } from '../time.js'
 
 interface CallbackRow { callback_ref: string; phone_number: string; language: string; scheduled_for: Date; reason: string | null; attempts: number; status: string }
@@ -22,7 +23,7 @@ const COLS = 'callback_ref, phone_number, language, scheduled_for, reason, attem
 /** Callback queue: list, create, reschedule, dial (carrier call to the customer) and complete. */
 export const callbackRoutes = ({ env, pool, fetchImpl, provider }: AppDeps): FastifyPluginAsync => async (app) => {
   const staff = requireRole('agent', 'supervisor')
-  const carrier = provider ?? africasTalking(env, fetchImpl)
+  const carrier = provider ?? createCarrier(env, fetchImpl).provider
 
   // Admins may read the queue (the admin console shows it); they cannot change it.
   app.get('/callbacks', { preHandler: requireRole('agent', 'supervisor', 'admin') }, async (req): Promise<CallbackFull[]> => {

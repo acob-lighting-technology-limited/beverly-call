@@ -66,7 +66,15 @@ Trust boundaries: the browser is untrusted; the carrier is authenticated by a sh
 | Carrier | Africa's Talking behind `CommunicationsProvider` | IVR, dial, recording, SMS, outbound call, WebRTC token |
 | Push | Web Push (VAPID) | Alerts when the tab is closed |
 
-The carrier is an adapter, not a dependency of the business rules. Replacing it means one new implementation of `CommunicationsProvider` and one webhook parser.
+The carrier is an adapter, not a dependency of the business rules. `apps/api/src/telephony/carrier.ts` defines the seam in two halves: `CommunicationsProvider` (outbound SMS, call, softphone token) and `CarrierWebhooks` (authenticate, parse a callback into a neutral `CallEvent`, and render a neutral `CallAction` as the carrier's reply). `routes/webhook-routes.ts` only handles `CallEvent` in, `CallAction` out. `telephony/index.ts` (`createCarrier`) is the one place a carrier is chosen, through `TELEPHONY_PROVIDER` and, for SMS only, `SMS_PROVIDER`.
+
+| Adapter | File | State |
+|---|---|---|
+| Africa's Talking (voice, SMS, WebRTC) | `telephony/africastalking.ts` | Default. Endpoints still to verify against the sandbox |
+| Jambonz (voice, JSON verbs) | `telephony/jambonz.ts` | Built and tested against its documented shape, not yet against a running instance. No SMS, no inbound SMS, recordings need a separate ingest step, softphone registers as a SIP user |
+| Infobip (SMS) | `telephony/infobip.ts` | SMS only. Voice is command driven (the app POSTs say/collect/connect to the call), which fits `CarrierWebhooks.reply()` issuing commands and returning an empty 200. Not built |
+
+To add a carrier: implement `CommunicationsProvider` and `CarrierWebhooks` in a new file under `telephony/`, add a case in `createCarrier`, and extend the `TELEPHONY_PROVIDER` enum in `config/env.ts`. Webhooks mount at `/api/webhooks/<adapter id>/voice` and `/sms`.
 
 ## 5. Data ownership
 

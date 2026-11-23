@@ -1,10 +1,11 @@
-import { timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
+import type { Env } from '../config/env.js'
+import type { FetchLike } from '../beverly/beverly-auth.js'
+import { PROMPTS } from '../routing/ivr.js'
+import { ProviderUnavailable, toE164, type CommunicationsProvider } from './provider.js'
+import { secretFrom, secretMatches, type CallAction, type CallEvent, type Carrier, type CarrierWebhooks, type SmsEvent } from './carrier.js'
 
-/**
- * Africa's Talking voice and SMS callbacks (form-encoded). Provider details stay in this file so a different
- * carrier only needs another adapter producing the same CallEvent and SmsEvent.
- */
+/** Africa's Talking: form-encoded callbacks in, XML replies out, REST for SMS, calls and WebRTC tokens. */
 const rawEvent = z.object({
   sessionId: z.string().min(1),
   isActive: z.enum(['0', '1']),
@@ -15,17 +16,6 @@ const rawEvent = z.object({
   dtmfDigits: z.string().max(8).optional(),
   amount: z.string().max(32).optional(),
 })
-
-export interface CallEvent {
-  sessionId: string
-  active: boolean
-  direction: 'inbound' | 'outbound'
-  callerNumber: string
-  durationSeconds: number
-  recordingUrl?: string
-  dtmfDigits?: string
-  costNgn?: number
-}
 
 /** "NGN 3.5000" or "3.5" -> 3.5. Returns undefined for other currencies or junk. */
 export function parseAmount(raw?: string): number | undefined {
@@ -45,22 +35,89 @@ export function parseCallEvent(body: unknown): CallEvent | null {
 }
 
 const rawSms = z.object({ from: z.string().min(3).max(32), text: z.string().max(500), id: z.string().optional() })
-export interface SmsEvent { from: string; text: string }
 export function parseSmsEvent(body: unknown): SmsEvent | null {
   const p = rawSms.safeParse(body)
   return p.success ? { from: p.data.from, text: p.data.text } : null
 }
 
-/** A rating reply is a single digit 1 to 5, optionally with spaces or a full stop. */
-export function parseRating(text: string): number | null {
-  const m = /^\s*([1-5])\s*\.?\s*$/.exec(text)
-  return m ? Number(m[1]) : null
+const XML = '<?xml version="1.0" encoding="UTF-8"?>'
+const esc = (s: string) => s.replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[c]!)
+
+/** The CallAction as Africa's Talking voice XML. */
+export function renderAction(a: CallAction): string {
+  switch (a.kind) {
+    case 'language_menu':
+      return `${XML}<Response><GetDigits timeout="10" numDigits="1" callbackUrl="${esc(a.callbackUrl)}"><Say>${PROMPTS.menu}</Say></GetDigits><Say>${PROMPTS.noChoice}</Say></Response>`
+    case 'dial_agent':
+      return `${XML}<Response><Say>${PROMPTS.hold}</Say><Dial phoneNumbers="${esc(a.clientName)}" record="true"${a.callerId ? ` callerId="${esc(a.callerId)}"` : ''}/></Response>`
+    case 'no_agent':
+      return `${XML}<Response><Say>${PROMPTS.noAgent}</Say><Reject/></Response>`
+    case 'nothing':
+      return `${XML}<Response></Response>`
+  }
 }
 
-/** Constant-time check of the shared secret. */
-export function secretMatches(given: string | undefined, expected: string | undefined): boolean {
-  if (!given || !expected) return false
-  const a = Buffer.from(given)
-  const b = Buffer.from(expected)
-  return a.length === b.length && timingSafeEqual(a, b)
+export function africasTalkingWebhooks(secret: string | undefined): CarrierWebhooks {
+  return {
+    id: 'at',
+    heartbeatName: 'africastalking',
+    authorised: (req) => secretMatches(secretFrom(req), secret),
+    parseCall: parseCallEvent,
+    parseSms: parseSmsEvent,
+    reply: async (action) => ({ contentType: 'text/xml', body: renderAction(action) }),
+  }
+}
+
+/**
+ * Africa's Talking REST. TODO(debt): endpoints and payloads follow AT's public docs from memory and must be
+ * verified against the live account (sandbox first) before go-live: messaging v1, voice call, WebRTC capability token.
+ */
+export function africasTalkingProvider(env: Env, f: FetchLike = fetch): CommunicationsProvider {
+  const key = env.AT_API_KEY
+  const user = env.AT_USERNAME
+  const configured = Boolean(key && user)
+  const need = (): { key: string; user: string } => {
+    if (!key || !user) throw new ProviderUnavailable('Carrier credentials are not configured')
+    return { key, user }
+  }
+  const form = (o: Record<string, string>) => new URLSearchParams(o).toString()
+  return {
+    configured,
+    async sendSms(to, text) {
+      const c = need()
+      const r = await f('https://api.africastalking.com/version1/messaging', {
+        method: 'POST', headers: { apiKey: c.key, accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
+        body: form({ username: c.user, to: toE164(to), message: text, ...(env.AT_VIRTUAL_NUMBER ? { from: env.AT_VIRTUAL_NUMBER } : {}) }),
+      })
+      if (!r.ok) throw new ProviderUnavailable(`SMS failed (${r.status})`)
+      const body = (await r.json()) as { SMSMessageData?: { Recipients?: { messageId?: string; status?: string }[] } }
+      const rec = body.SMSMessageData?.Recipients?.[0]
+      return { ref: rec?.messageId ?? null, status: rec?.status ?? 'Sent' }
+    },
+    async makeCall(from, to) {
+      const c = need()
+      const r = await f('https://voice.africastalking.com/call', {
+        method: 'POST', headers: { apiKey: c.key, accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
+        body: form({ username: c.user, from: toE164(from), to: toE164(to) }),
+      })
+      if (!r.ok) throw new ProviderUnavailable(`Call failed (${r.status})`)
+      const body = (await r.json()) as { entries?: { sessionId?: string }[] }
+      return { ref: body.entries?.[0]?.sessionId ?? null }
+    },
+    async webrtcToken(clientName, ttlSeconds) {
+      const c = need()
+      const r = await f('https://webrtc.africastalking.com/capability-token/request', {
+        method: 'POST', headers: { apiKey: c.key, 'content-type': 'application/json' },
+        body: JSON.stringify({ username: c.user, clientName, phoneNumber: env.AT_VIRTUAL_NUMBER, incoming: true, outgoing: true, lifeTimeSec: String(ttlSeconds) }),
+      })
+      if (!r.ok) throw new ProviderUnavailable(`Token request failed (${r.status})`)
+      const body = (await r.json()) as { token?: string; clientName?: string }
+      if (!body.token) throw new ProviderUnavailable('No token returned')
+      return { token: body.token, clientName: body.clientName ?? clientName }
+    },
+  }
+}
+
+export function africasTalking(env: Env, secret: string | undefined, f: FetchLike = fetch): Carrier {
+  return { provider: africasTalkingProvider(env, f), webhooks: africasTalkingWebhooks(secret) }
 }

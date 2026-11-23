@@ -7,7 +7,7 @@ import { auditAs } from '../audit/audit-request.js'
 import { BeverlyError } from '../beverly/beverly-api.js'
 import { beverlyData } from '../beverly/beverly-data.js'
 import { maskLast4, maskToken } from '../beverly/token-mask.js'
-import { africasTalking } from '../telephony/provider.js'
+import { createCarrier } from '../telephony/index.js'
 import { sendLoggedSms } from '../notify/sms.js'
 
 const beverlyFail = (reply: FastifyReply, e: unknown) => {
@@ -18,7 +18,7 @@ const beverlyFail = (reply: FastifyReply, e: unknown) => {
 /** Customer lookup, history, notes, SMS and the audited STS token reveal. Beverly data is read-only. */
 export const customerRoutes = ({ env, pool, fetchImpl, provider }: AppDeps): FastifyPluginAsync => async (app) => {
   const staff = requireRole('agent', 'supervisor', 'admin')
-  const carrier = provider ?? africasTalking(env, fetchImpl)
+  const carrier = provider ?? createCarrier(env, fetchImpl).provider
 
   app.get<{ Querystring: { q?: string } }>('/customers', { preHandler: staff }, async (req, reply): Promise<Customer[] | void> => {
     const q = (req.query.q ?? '').slice(0, 64)
