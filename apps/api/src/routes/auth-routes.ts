@@ -34,8 +34,11 @@ export const authRoutes = ({ env, pool, fetchImpl }: AppDeps): FastifyPluginAsyn
   /** The signed-in user, plus a short token for their Beverly profile photo (it changes when the photo does, so browsers refetch). */
   app.get('/session', async (req, reply) => {
     if (!req.session) return reply.code(401).send({ error: 'Signed out' })
-    const r = await pool.query<{ u: string | null }>('select profile_picture_url as u from call_centre_read.staff where auth_user_id::text = $1 or user_id::text = $1 limit 1', [req.session.user.id]).catch(() => ({ rows: [] as { u: string | null }[] }))
+    reply.header('Cache-Control', 'no-store')
+    type Profile = { u: string | null; portal_access: string[] | null }
+    const r = await pool.query<Profile>('select profile_picture_url as u, portal_access from call_centre_read.staff where auth_user_id::text = $1 or user_id::text = $1 limit 1', [req.session.user.id]).catch(() => ({ rows: [] as Profile[] }))
     const url = r.rows[0]?.u || null
-    return { ...req.session.user, photoVersion: url ? createHash('sha1').update(url).digest('hex').slice(0, 10) : null }
+    const access = r.rows[0]?.portal_access ?? []
+    return { ...req.session.user, portal_access: access.includes('call') ? access : [], photoVersion: url ? createHash('sha1').update(url).digest('hex').slice(0, 10) : null }
   })
 }
