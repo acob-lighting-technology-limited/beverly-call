@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest'
-import { A9, boot, ORIGIN, type Harness } from './helpers.js'
+import { A1, A9, boot, ORIGIN, type Harness } from './helpers.js'
 
 let h: Harness
 beforeAll(async () => { h = await boot() })
@@ -22,6 +22,16 @@ describe('sign-in', () => {
   it('refuses staff without call portal access', async () => {
     const r = await h.app.inject({ method: 'POST', url: '/api/auth/login', headers: { origin: ORIGIN, 'content-type': 'application/json' }, payload: { email: 'nocall@x.test', password: 'x' } })
     expect(r.statusCode).toBe(403)
+  })
+
+  it('returns the signed-in staff member’s current portal grants', async () => {
+    const user = await h.as('agent1@x.test')
+    await h.pool.query("insert into public.users (auth_user_id, user_name, email, role_key, portal_access) values ($1,'Agent One','agent1@x.test','custom-call-centre-agent','{call,pue}')", [A1])
+    const withGrant = await h.app.inject({ url: '/api/session', headers: user.headers })
+    expect(withGrant.headers['cache-control']).toBe('no-store')
+    expect(withGrant.json().portal_access).toEqual(['call', 'pue'])
+    await h.pool.query("update public.users set portal_access = '{call}' where auth_user_id = $1", [A1])
+    expect((await h.get('/api/session', user)).json.portal_access).toEqual(['call'])
   })
 
   it('rejects writes from another origin and malformed bodies', async () => {

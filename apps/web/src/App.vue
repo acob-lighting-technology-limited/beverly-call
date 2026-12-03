@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import Icon from '@/components/Icon.vue'
 import AppNav from '@/components/shell/AppNav.vue'
+import StaffPortalSwitcher from '@/components/shell/StaffPortalSwitcher.vue'
 import SessionLock from '@/components/shell/SessionLock.vue'
 import NotificationsPanel from '@/components/panels/NotificationsPanel.vue'
 import SearchPanel from '@/components/panels/SearchPanel.vue'
@@ -155,6 +156,7 @@ const toggleMenu = () => ui.toggle('menu')
         <button class="mi" @click="ui.open('handover')"><Icon name="note" />Shift handover</button>
         <button class="mi" @click="ui.open('shortcuts')"><Icon name="keys" />Shortcuts</button>
         <button class="mi" @click="ui.open('replies')"><Icon name="help" />Help and replies</button>
+        <StaffPortalSwitcher />
         <button class="mi" @click="signOut"><Icon name="out" />Sign out</button>
       </div>
     </header>
