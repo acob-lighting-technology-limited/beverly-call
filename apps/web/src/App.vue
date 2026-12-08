@@ -17,7 +17,7 @@ import StatusPicker from '@/components/StatusPicker.vue'
 import PresenceBar from '@/components/PresenceBar.vue'
 import { usePresence } from '@/stores/presence'
 import { useSoftphone } from '@/stores/softphone'
-import RingingBanner from '@/components/RingingBanner.vue'
+import IncomingCallScreen from '@/components/IncomingCallScreen.vue'
 import { useToast } from '@/stores/toast'
 import { useUi } from '@/stores/ui'
 import { DEFAULT_SCREEN, GROUPS } from '@/lib/roles'
@@ -179,7 +179,7 @@ const toggleMenu = () => ui.toggle('menu')
 
   <PresenceBar v-if="showShell && !inCall && ui.panel !== 'menu' && ui.panel !== 'notifications'" />
   <SearchPanel /><SettingsPanel /><InboxPanels />
-  <RingingBanner />
+  <IncomingCallScreen />
   <div class="tt" :class="{ on: !!toast.message }" role="status">{{ toast.message }}</div>
 
   <SessionLock v-if="locked" @continue="unlock" @sign-out="signOut" />
