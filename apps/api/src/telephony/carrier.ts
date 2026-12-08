@@ -32,7 +32,7 @@ export interface SmsEvent { from: string; text: string }
 
 /** What the routing logic wants the carrier to do next. */
 export type CallAction =
-  | { kind: 'language_menu'; callbackUrl: string }
+  | { kind: 'language_menu'; callbackUrl: string; fallbackUrl?: string }
   | { kind: 'dial_agent'; clientName: string; callerId?: string; language?: LanguageCode }
   | { kind: 'dial_number'; number: string; callerId?: string }
   | { kind: 'no_agent'; language?: LanguageCode }

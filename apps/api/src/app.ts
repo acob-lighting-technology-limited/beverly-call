@@ -12,6 +12,7 @@ import { healthRoutes } from './routes/health-routes.js'
 import { caseRoutes } from './routes/case-routes.js'
 import { callbackRoutes } from './routes/callback-routes.js'
 import { callRoutes } from './routes/call-routes.js'
+import { callLogRoutes } from './routes/call-log-routes.js'
 import { monitorRoutes } from './routes/monitor-routes.js'
 import { customerRoutes } from './routes/customer-routes.js'
 import { bindingRoutes } from './routes/binding-routes.js'
@@ -110,6 +111,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(callbackRoutes(deps), { prefix: '/api' })
   await app.register(presenceRoutes(deps), { prefix: '/api' })
   await app.register(callRoutes(deps), { prefix: '/api' })
+  await app.register(callLogRoutes(deps), { prefix: '/api' })
   await app.register(monitorRoutes(deps), { prefix: '/api' })
   await app.register(supervisionRoutes(deps), { prefix: '/api' })
   await app.register(inboxRoutes(deps), { prefix: '/api' })

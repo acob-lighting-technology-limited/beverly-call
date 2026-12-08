@@ -16,7 +16,7 @@ const MATRIX: Record<string, R[] | null> = {
   'GET /api/cron/:job': null,
   'GET /api/session': STAFF,
   'PUT /api/presence': STAFF, 'DELETE /api/presence': STAFF, 'GET /api/presence/me': STAFF, 'GET /api/presence/available': AGENT, 'GET /api/presence': LEAD,
-  'GET /api/calls/active': AGENT, 'POST /api/calls/:id/wrap-up': AGENT, 'POST /api/calls/:id/transfer': AGENT,
+  'GET /api/calls/log': STAFF, 'GET /api/calls/log/:id': STAFF, 'GET /api/calls/active': AGENT, 'POST /api/calls/:id/wrap-up': AGENT, 'POST /api/calls/:id/transfer': AGENT,
   'GET /api/calls/:id/notes': AGENT, 'POST /api/calls/:id/notes': AGENT, 'GET /api/calls/:id/summary': AGENT, 'GET /api/softphone/token': AGENT,
   'GET /api/callbacks': STAFF, 'GET /api/callbacks/calendar': AGENT, 'POST /api/callbacks': AGENT,
   'POST /api/callbacks/:id/reschedule': AGENT, 'POST /api/callbacks/:id/start': AGENT, 'POST /api/callbacks/:id/complete': AGENT,

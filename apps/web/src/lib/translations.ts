@@ -412,6 +412,33 @@ Signing in…|Ó ń wọlé…|Ana shiga…|Na-abanye…
 Sign in|Wọlé|Shiga|Banye
 Access is restricted to Beverly staff. Contact your administrator.|Àwọn òṣìṣẹ́ Beverly nìkan ló ní àyè. Kàn sí alákòóso rẹ.|Ma'aikatan Beverly ne kawai ke da dama. Tuntuɓi mai gudanarwa.|Naanị ndị ọrụ Beverly nwere ohere. Kpọtụrụ onye nchịkwa gị.
 An admin set your call languages.|Alákòóso ló yan àwọn èdè ìpè rẹ.|Mai gudanarwa ne ya zaɓi harsunan kiranka.|Onye nchịkwa họọrọ asụsụ oku gị.
+Call log|Àkọsílẹ̀ ìpè|Tarihin kira|Ndekọ oku
+Missed|Àìgbà|An rasa|Agbaghaara
+Incoming|Tó ń wọlé|Mai shigowa|Na-abata
+Search by number or customer|Wá nípa nọ́mbà tàbí oníbàárà|Bincika da lamba ko abokin ciniki|Chọọ site na nọmba ma ọ bụ onye ahịa
+Today|Lónìí|Yau|Taa
+7 days|Ọjọ́ 7|Kwana 7|Ụbọchị 7
+30 days|Ọjọ́ 30|Kwana 30|Ụbọchị 30
+All time|Gbogbo ìgbà|Duk lokaci|Oge niile
+Export|Gbé jáde|Fitar|Bupụ
+When|Ìgbà|Yaushe|Mgbe
+Number|Nọ́mbà|Lamba|Nọmba
+Direction|Ìhà|Alkibla|Ntụziaka
+Agent|Aṣojú|Wakili|Onye nnọchi anya
+Length|Gígùn|Tsawo|Ogologo
+In progress|Ó ń lọ lọ́wọ́|Ana ci gaba|Na-aga n'ihu
+No agent free|Kò sí aṣojú tó wà|Babu wakili|Enweghị onye nnọchi anya nọ n'efu
+Left at the menu|Ó kúrò ní àkójọ àṣàyàn|Ya fita a menu|Ọ hapụrụ na menu
+Not wrapped up|A kò tíì parí rẹ̀|Ba a kammala ba|Emechibeghị
+Calls|Àwọn ìpè|Kiraye-kiraye|Oku
+Numbers|Àwọn nọ́mbà|Lambobi|Nọmba
+Call back|Pè padà|Kira baya|Kpọghachi
+Other calls from this number|Àwọn ìpè mìíràn láti nọ́mbà yìí|Sauran kira daga wannan lamba|Oku ndị ọzọ si na nọmba a
+This is the only call.|Ìpè yìí nìkan ni.|Wannan ne kawai kiran.|Nke a bụ naanị oku.
+Customer rating|Ìdíyelé oníbàárà|Kimar abokin ciniki|Akara onye ahịa
+Cost|Iye owó|Farashi|Ọnụ ego
+Recording|Ìgbàsílẹ̀|Naɗi|Ndekọ olu
+Play|Mú ṣiṣẹ́|Kunna|Kpọọ
 Save|Fi pamọ́|Ajiye|Chekwaa
 Open cases|Àwọn ọ̀ràn tó ṣí|Matsalolin da ke buɗe|Okwu mepere emepe
 Customer|Oníbàárà|Abokin ciniki|Onye ahịa

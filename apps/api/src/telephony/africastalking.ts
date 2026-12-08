@@ -57,7 +57,7 @@ export function renderAction(a: CallAction, username?: string, audio?: PromptAud
   }
   switch (a.kind) {
     case 'language_menu':
-      return `${XML}<Response><GetDigits timeout="10" numDigits="1" callbackUrl="${esc(a.callbackUrl)}">${speak('menu')}</GetDigits><Say>${PROMPTS.noChoice}</Say></Response>`
+      return `${XML}<Response><GetDigits timeout="15" numDigits="1" callbackUrl="${esc(a.callbackUrl)}">${speak('menu')}</GetDigits>${a.fallbackUrl ? `<Redirect>${esc(a.fallbackUrl)}</Redirect>` : `<Say>${PROMPTS.noChoice}</Say>`}</Response>`
     case 'dial_agent':
       return `${XML}<Response>${speak('hold', a.language)}<Dial phoneNumbers="${esc(username ? `${username}.${a.clientName}` : a.clientName)}" record="true"${a.callerId ? ` callerId="${esc(a.callerId)}"` : ''}/></Response>`
     case 'dial_number':
@@ -65,7 +65,7 @@ export function renderAction(a: CallAction, username?: string, audio?: PromptAud
     case 'reject':
       return `${XML}<Response><Reject/></Response>`
     case 'no_agent':
-      return `${XML}<Response>${speak('noAgent', a.language)}<Reject/></Response>`
+      return `${XML}<Response>${speak('noAgent', a.language)}</Response>`
     case 'nothing':
       return `${XML}<Response></Response>`
   }

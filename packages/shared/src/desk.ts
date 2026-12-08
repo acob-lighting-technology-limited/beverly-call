@@ -301,3 +301,19 @@ export const rosterSchema = z.object({ from: z.string(), days: z.array(z.string(
 export type Roster = z.infer<typeof rosterSchema>
 /** A photo for the staff member's own Beverly profile, base64. The browser shrinks it first, so it is small; Beverly allows up to 2 MB. */
 export const photoInputSchema = z.object({ contentType: z.enum(['image/jpeg', 'image/png', 'image/webp']), data: z.string().min(100).max(1_400_000) })
+
+/* ---- Call log ---- */
+export const callLogQuerySchema = z.object({ days: z.coerce.number().int().min(0).max(365).default(7), q: z.string().trim().max(60).default('') })
+export const callLogRowSchema = z.object({
+  id: z.string(), startedAt: z.string(), direction: z.enum(['inbound', 'outbound']), number: z.string(), language: languageSchema,
+  agentName: z.string().nullable(), outcome: z.string(), seconds: z.number().int().nullable(), customerName: z.string().nullable(),
+  callsFromNumber: z.number().int(), costNgn: z.number().nullable(), recordingId: z.string().nullable(), callbackStatus: z.string().nullable(),
+})
+export type CallLogRow = z.infer<typeof callLogRowSchema>
+export type CallLogDetail = CallLogRow & {
+  customer: { id: string; name: string; meter: string } | null
+  wrapNotes: string | null
+  rating: number | null
+  notes: { author: string; body: string; at: string }[]
+  history: CallLogRow[]
+}

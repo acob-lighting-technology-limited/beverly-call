@@ -27,9 +27,10 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
   const base = `/webhooks/${wh.id}`
   const menuUrl = () => `${env.API_PUBLIC_URL ?? ''}/api${base}/voice?secret=${encodeURIComponent(webhookSecret(env) ?? '')}`
 
-  async function route(ev: CallEvent, call: CallRow): Promise<CallAction> {
-    const lang = ev.dtmfDigits ? LANGUAGE_DIGITS[ev.dtmfDigits.trim()] : undefined
-    if (call.queue === 'ivr' && !lang) return { kind: 'language_menu', callbackUrl: menuUrl() }
+  async function route(ev: CallEvent, call: CallRow, noKey = false): Promise<CallAction> {
+    // No key heard in time: connect in English rather than hang up. Some phone networks never deliver the key press.
+    const lang = (ev.dtmfDigits ? LANGUAGE_DIGITS[ev.dtmfDigits.trim()] : undefined) ?? (noKey && call.queue === 'ivr' ? 'en' : undefined)
+    if (call.queue === 'ivr' && !lang) return { kind: 'language_menu', callbackUrl: menuUrl(), fallbackUrl: `${menuUrl()}&nokey=1` }
     if (lang && call.queue === 'ivr') await pool.query(`update call_centre.calls set language = $2, queue = 'general' where id = $1`, [call.id, lang])
     if (call.agent_crm_id) return NOTHING           // already routed: duplicate event
     const language = (lang ?? call.language) as 'en' | 'ha' | 'yo' | 'ig' | 'pcm'
@@ -50,7 +51,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     }
     // Claim the agent atomically: only succeeds if they are still available.
     const claim = await pool.query(`update call_centre.agent_presence set status = 'busy' where agent_crm_id = $1 and status = 'available'`, [agent.agentId])
-    if (!claim.rowCount) return route(ev, { ...call, agent_crm_id: null })
+    if (!claim.rowCount) return route(ev, { ...call, agent_crm_id: null }, noKey)
     await pool.query('update call_centre.calls set agent_crm_id = $2, answered_at = now() where id = $1', [call.id, agent.agentId])
     await notify(pool, send, { userId: agent.agentId, category: 'sys', tone: 'ok', title: CALL_ALERT.incoming, body: ev.callerNumber, link: '/call', urgent: true })
     return { kind: 'dial_agent', clientName: agent.clientName, callerId: env.AT_VIRTUAL_NUMBER, language }
@@ -93,7 +94,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     const call = c.rows[0]
     if (!call) return reply.code(500).send({ error: 'Call not recorded' })
 
-    if (ev.active) return answer(await route(ev, call))
+    if (ev.active) return answer(await route(ev, call, (req.query as { nokey?: string }).nokey === '1'))
 
     // Call finished. A softphone call keeps ended_at empty until the agent wraps it up.
     await pool.query('update call_centre.calls set ended_at = case when $3::boolean then ended_at else coalesce(ended_at, now()) end, cost_ngn = coalesce($2, cost_ngn) where id = $1', [call.id, ev.costNgn ?? null, Boolean(ev.fromClient)])

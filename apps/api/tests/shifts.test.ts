@@ -138,7 +138,7 @@ describe('shifts, rotations and the roster', () => {
     await h.pool.query(`update call_centre.agent_presence set status = 'available'`)
     expect((await h.send('PUT', '/api/admin/settings/shift_policy', adm, { enforce: true, graceMinutes: 0 })).status).toBe(200)
     // enforced and the agent has no rotation: not on shift, so the caller is offered a callback
-    await hook(h, VOICE, ev({ sessionId: 'SH2' })); expect((await hook(h, VOICE, ev({ sessionId: 'SH2', dtmfDigits: '1' }))).body).toContain('Reject')
+    await hook(h, VOICE, ev({ sessionId: 'SH2' })); expect((await hook(h, VOICE, ev({ sessionId: 'SH2', dtmfDigits: '1' }))).body).toContain('agents are busy')
     // an all-day shift today (Lagos) puts the agent on shift
     const now = lagosNow(new Date())
     const allDay = await h.send('POST', '/api/admin/shifts/templates', adm, { name: 'Allday', start: '00:00', end: '23:59' })

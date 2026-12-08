@@ -35,6 +35,13 @@ describe('IVR and routing', () => {
     expect((await h.pool.query(`select 1 from call_centre.notifications where title = 'Incoming call' and user_crm_id = $1`, [A1])).rowCount).toBe(1)
   })
 
+  it('connects in English when no key is heard, instead of hanging up', async () => {
+    await agentOnline('agent1@x.test')
+    const menu = await hook(h, VOICE, ev())
+    expect(menu.body).toContain('<Redirect>https://api.call.test/api/webhooks/at/voice?secret=webhook-secret-1234&amp;nokey=1</Redirect>')
+    expect((await hook(h, `${VOICE}?nokey=1`, ev())).body).toContain('<Dial ')
+  })
+
   it('re-asks on an invalid digit and ignores a duplicate routing event', async () => {
     await agentOnline('agent1@x.test')
     await hook(h, VOICE, ev())
@@ -48,14 +55,14 @@ describe('IVR and routing', () => {
     const a = await h.as('agent1@x.test')
     await h.send('PUT', '/api/presence', a, { status: 'available', languages: ['en'] })
     await hook(h, VOICE, ev())
-    expect((await hook(h, VOICE, ev({ dtmfDigits: '3' }))).body).toContain('Reject')   // Yoruba: nobody speaks it
+    expect((await hook(h, VOICE, ev({ dtmfDigits: '3' }))).body).toContain('agents are busy')   // Yoruba: nobody speaks it
     await h.send('PUT', '/api/presence', a, { status: 'break', languages: ['en'] })
     await hook(h, VOICE, ev({ sessionId: 'S2' }))
-    expect((await hook(h, VOICE, ev({ sessionId: 'S2', dtmfDigits: '1' }))).body).toContain('Reject')
+    expect((await hook(h, VOICE, ev({ sessionId: 'S2', dtmfDigits: '1' }))).body).toContain('agents are busy')
     await h.send('PUT', '/api/presence', a, { status: 'available', languages: ['en'] })
     await h.pool.query(`update call_centre.agent_presence set last_seen = now() - interval '5 minutes'`)
     await hook(h, VOICE, ev({ sessionId: 'S3' }))
-    expect((await hook(h, VOICE, ev({ sessionId: 'S3', dtmfDigits: '1' }))).body).toContain('Reject')
+    expect((await hook(h, VOICE, ev({ sessionId: 'S3', dtmfDigits: '1' }))).body).toContain('agents are busy')
   })
 
   it('creates a callback and alerts supervisors when nobody is free', async () => {
