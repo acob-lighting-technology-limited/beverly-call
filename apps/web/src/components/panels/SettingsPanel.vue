@@ -88,8 +88,8 @@ function setSounds(v: boolean): void { s.p.sounds = v; try { localStorage.setIte
 
     <template v-if="session.role !== 'admin'">
       <h3>Languages I speak on calls</h3>
-      <label v-for="(name, code) in LANGUAGE_NAMES" :key="code" class="sw"><span>{{ name }}</span><input type="checkbox" :checked="presence.languages.includes(code)" @change="speak(code, ($event.target as HTMLInputElement).checked, $event.target as HTMLInputElement)" /></label>
-      <p style="color: var(--mut); font-size: 12px; margin: 4px 0 0">Callers who pick one of these on the phone menu can be connected to you.</p>
+      <label v-for="(name, code) in LANGUAGE_NAMES" :key="code" class="sw"><span>{{ name }}</span><input type="checkbox" :disabled="presence.assigned" :checked="presence.languages.includes(code)" @change="speak(code, ($event.target as HTMLInputElement).checked, $event.target as HTMLInputElement)" /></label>
+      <p style="color: var(--mut); font-size: 12px; margin: 4px 0 0">{{ presence.assigned ? 'An admin set your call languages.' : 'Callers who pick one of these on the phone menu can be connected to you.' }}</p>
     </template>
 
     <h3>Privacy and security</h3>

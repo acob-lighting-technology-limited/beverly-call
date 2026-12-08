@@ -1,7 +1,8 @@
 import type { FastifyPluginAsync } from 'fastify'
-import { setPresenceSchema, type LanguageCode, type PresenceRow, type PresenceStatus } from '@beverly-call/shared'
+import { assignLanguagesSchema, setPresenceSchema, type LanguageCode, type PresenceRow, type PresenceStatus } from '@beverly-call/shared'
 import type { AppDeps } from '../app.js'
 import { requireRole } from '../auth/guards.js'
+import { auditAs } from '../audit/audit-request.js'
 import { PRESENCE_TTL_MS } from '../routing/pick-agent.js'
 
 interface PresenceDbRow { agent_crm_id: string; name: string; status: PresenceStatus; languages: LanguageCode[]; skills: string[]; idle_since: Date; last_seen: Date }
@@ -20,12 +21,36 @@ export const presenceRoutes = ({ pool }: AppDeps): FastifyPluginAsync => async (
   // Everyone signed in can set their own availability; only agents and supervisors take calls.
   const everyone = requireRole('agent', 'supervisor', 'admin')
 
+  const assignments = async (): Promise<Record<string, LanguageCode[]>> => {
+    const r = await pool.query<{ value: Record<string, LanguageCode[]> }>(`select value from call_centre.settings where key = 'agent_languages'`)
+    return r.rows[0]?.value ?? {}
+  }
+
+  app.put<{ Params: { id: string } }>('/admin/agents/:id/languages', { preHandler: requireRole('admin') }, async (req, reply) => {
+    const body = assignLanguagesSchema.safeParse(req.body)
+    if (!body.success || !/^[A-Za-z0-9-]{1,64}$/.test(req.params.id)) return reply.code(400).send({ error: 'Invalid languages' })
+    const { languages } = body.data
+    // One statement per change, so two admins editing different agents do not overwrite each other.
+    await pool.query(
+      `insert into call_centre.settings (key, value, updated_by)
+       values ('agent_languages', case when $2::jsonb is null then '{}'::jsonb else jsonb_build_object($1::text, $2::jsonb) end, $3)
+       on conflict (key) do update set updated_by = excluded.updated_by, updated_at = now(),
+         value = case when $2::jsonb is null then call_centre.settings.value - $1::text else call_centre.settings.value || excluded.value end`,
+      [req.params.id, languages && JSON.stringify(languages), req.session!.user.id])
+    // Applies to the next call, without waiting for the agent's heartbeat.
+    if (languages) await pool.query('update call_centre.agent_presence set languages = $2::text[] where agent_crm_id = $1', [req.params.id, languages])
+    await auditAs(pool, req, 'settings.update', 'settings', 'agent_languages')
+    return reply.code(204).send()
+  })
+
   app.put('/presence', { preHandler: everyone }, async (req, reply) => {
     const body = setPresenceSchema.safeParse(req.body)
     if (!body.success) return reply.code(400).send({ error: 'Invalid presence' })
     const me = req.session!.user
     // Every role is written explicitly, so a person whose Beverly role changed does not keep a stale marker.
     const adminSkills = me.role === 'admin' ? [ADMIN_SKILL] : me.role === 'supervisor' ? ['vending', SUPERVISOR_SKILL] : ['vending']
+    const assigned = (await assignments())[me.id]
+    const languages = assigned ?? body.data.languages
     const r = await pool.query<{ status: PresenceStatus }>(
       `insert into call_centre.agent_presence (agent_crm_id, name, client_name, status, languages, skills, idle_since, last_seen)
        values ($1,$2,$3,$4,$5::text[], coalesce($6::text[], array['vending']::text[]), now(), now())
@@ -36,9 +61,10 @@ export const presenceRoutes = ({ pool }: AppDeps): FastifyPluginAsync => async (
          -- an agent on a live call stays busy until wrap-up, whatever the browser reports
          status = case when call_centre.agent_presence.status in ('busy','acw') and excluded.status = 'available' then call_centre.agent_presence.status else excluded.status end
        returning status`,
-      [me.id, me.name, clientNameFor(me.id), body.data.status, body.data.languages, adminSkills])
+      [me.id, me.name, clientNameFor(me.id), body.data.status, languages, adminSkills])
     // The browser learns the status that actually applies (a person on a live call stays busy) without a second request.
-    return reply.header('x-presence-status', r.rows[0]?.status ?? body.data.status).code(204).send()
+    return reply.header('x-presence-status', r.rows[0]?.status ?? body.data.status)
+      .header('x-presence-languages', languages.join(',')).header('x-languages-assigned', assigned ? '1' : '0').code(204).send()
   })
 
   app.delete('/presence', { preHandler: everyone }, async (req, reply) => {
@@ -52,7 +78,7 @@ export const presenceRoutes = ({ pool }: AppDeps): FastifyPluginAsync => async (
       'select status, languages, last_seen from call_centre.agent_presence where agent_crm_id = $1', [req.session!.user.id])
     const row = r.rows[0]
     if (!row || Date.now() - row.last_seen.getTime() > PRESENCE_TTL_MS) return reply.code(204).send()
-    return { status: row.status, languages: row.languages }
+    return { status: row.status, languages: row.languages, assigned: Boolean((await assignments())[req.session!.user.id]) }
   })
 
   /** Colleagues who can take a transfer right now (available and seen recently). Agents may not see the full roster. */
@@ -66,10 +92,11 @@ export const presenceRoutes = ({ pool }: AppDeps): FastifyPluginAsync => async (
   app.get('/presence', { preHandler: requireRole('supervisor', 'admin') }, async (): Promise<PresenceRow[]> => {
     const r = await pool.query<PresenceDbRow>('select agent_crm_id, name, status, languages, skills, idle_since, last_seen from call_centre.agent_presence order by name')
     const now = Date.now()
+    const set = await assignments()
     return r.rows.map((x) => ({
       agentId: x.agent_crm_id, name: x.name, status: x.status, languages: x.languages,
       sinceSeconds: Math.max(0, Math.round((now - x.idle_since.getTime()) / 1000)), online: now - x.last_seen.getTime() <= PRESENCE_TTL_MS,
-      admin: x.skills.includes(ADMIN_SKILL),
+      admin: x.skills.includes(ADMIN_SKILL), assigned: x.agent_crm_id in set,
     }))
   })
 }

@@ -37,7 +37,7 @@ const MATRIX: Record<string, R[] | null> = {
   'GET /api/reports': LEAD, 'GET /api/reports/extras': LEAD, 'GET /api/metrics/:key': LEAD, 'GET /api/audit': ADMIN,
   'GET /api/coaching': LEAD, 'POST /api/coaching': LEAD, 'GET /api/coaching/inbox': AGENT, 'POST /api/monitor': LEAD,
   'GET /api/qa/sample': LEAD, 'POST /api/qa/:callId': LEAD,
-  'GET /api/admin/settings/:key': LEAD, 'PUT /api/admin/settings/:key': ADMIN, 'GET /api/admin/retention': ADMIN,
+  'GET /api/admin/settings/:key': LEAD, 'PUT /api/admin/settings/:key': ADMIN, 'GET /api/admin/retention': ADMIN, 'PUT /api/admin/agents/:id/languages': ADMIN,
   'GET /api/admin/audit/verify': ADMIN, 'GET /api/admin/number': ADMIN, 'GET /api/admin/connections': ADMIN, 'GET /api/admin/users': ADMIN, 'GET /api/admin/roles': ADMIN,
 }
 let ipN = 0

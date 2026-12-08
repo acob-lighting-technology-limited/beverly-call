@@ -21,6 +21,8 @@ export const usePresence = defineStore('presence', () => {
   const choice = ref<SelfPresenceStatus>('available')
   const status = ref<PresenceStatus>('available')
   const languages = ref<string[]>(['en'])
+  /** An admin chose my call languages. */
+  const assigned = ref(false)
   const since = ref(Date.now())
   /** Why I am Away when I did not choose it: 'idle' after the auto-away delay. Cleared on any manual change. */
   const reason = ref<'' | 'idle'>('')
@@ -58,11 +60,13 @@ export const usePresence = defineStore('presence', () => {
     try {
       const r = await fetch('/api/presence', {
         method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ status: choice.value, languages: languages.value }),
+        body: JSON.stringify({ status: choice.value, languages: savedLanguages() ?? languages.value }),
       })
       if (r.status === 401) { location.assign('/login'); return }
       const applied = r.headers.get('x-presence-status') as PresenceStatus | null
       if (r.ok && applied) status.value = applied
+      const speaking = r.headers.get('x-presence-languages')
+      if (r.ok && speaking) { languages.value = speaking.split(','); assigned.value = r.headers.get('x-languages-assigned') === '1' }
     } catch { /* the next beat retries */ }
   }
 
@@ -70,11 +74,12 @@ export const usePresence = defineStore('presence', () => {
     const mine = savedLanguages()
     languages.value = mine ?? ['en']
     try {
-      const me = await api<{ status: PresenceStatus; languages: string[] } | undefined>('/presence/me')
+      const me = await api<{ status: PresenceStatus; languages: string[]; assigned?: boolean } | undefined>('/presence/me')
       if (me) {
         status.value = me.status
         choice.value = me.status === 'break' || me.status === 'away' ? me.status : 'available'
-        if (!mine) languages.value = me.languages
+        assigned.value = Boolean(me.assigned)
+        if (!mine || me.assigned) languages.value = me.languages
         const saved = JSON.parse(sessionStorage.getItem(storeKey()) ?? 'null') as { choice: string; since: number; reason: '' | 'idle' } | null
         if (saved && saved.choice === choice.value) { since.value = saved.since; reason.value = saved.reason }
         else { since.value = Date.now(); reason.value = '' }
@@ -123,5 +128,5 @@ export const usePresence = defineStore('presence', () => {
     remember()
   }
 
-  return { choice, status, languages, since, reason, elapsedSeconds, locked, unavailable, start, stop, set, setLanguages, beat }
+  return { choice, status, languages, assigned, since, reason, elapsedSeconds, locked, unavailable, start, stop, set, setLanguages, beat }
 })

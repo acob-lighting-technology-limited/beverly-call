@@ -19,7 +19,11 @@ export const setPresenceSchema = z.object({
   languages: z.array(languageSchema).min(1).max(5).default(['en']),
   clientName: z.string().min(1).max(64).optional(),
 })
+/** An admin sets an agent's call languages; null hands the choice back to the agent. */
+export const assignLanguagesSchema = z.object({ languages: z.array(languageSchema).min(1).max(5).nullable() })
 export const presenceRowSchema = z.object({
+  /** True when an admin set the languages, so the agent cannot change them. */
+  assigned: z.boolean().optional(),
   agentId: z.string(), name: z.string(), status: presenceStatusSchema, languages: z.array(languageSchema),
   sinceSeconds: z.number().int(), online: z.boolean(),
   /** Admins can set a status too, but are never routed calls and are not counted as agents. */

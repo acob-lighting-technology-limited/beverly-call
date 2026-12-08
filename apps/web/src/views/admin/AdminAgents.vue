@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** Agent performance: who is online and how they are doing. Data: /presence, /reports/extras. Used by: AdminView. */
 import { computed, ref, watch } from 'vue'
-import { LANGUAGE_NAMES, type PresenceRow, type ReportExtras, type ReportRange } from '@beverly-call/shared'
+import { LANGUAGE_NAMES, type LanguageCode, type PresenceRow, type ReportExtras, type ReportRange } from '@beverly-call/shared'
 import Icon from '@/components/Icon.vue'
 import StateBanner from '@/components/StateBanner.vue'
 import BarList from '@/components/charts/BarList.vue'
@@ -12,6 +12,8 @@ import { api } from '@/lib/api'
 import { useResource } from '@/lib/use-resource'
 import { useViewMode } from '@/lib/use-view-mode'
 import { clock } from '@/lib/format'
+import { useSession } from '@/stores/session'
+import { useToast } from '@/stores/toast'
 
 const range = ref<ReportRange>('7')
 const opened = ref<PresenceRow | null>(null)
@@ -19,6 +21,20 @@ const presence = useResource(() => api<PresenceRow[]>('/presence'))
 const extras = useResource(() => api<ReportExtras>(`/reports/extras?range=${range.value}`))
 watch(range, () => void extras.reload())
 const { mode, set } = useViewMode('admin-agents')
+
+const session = useSession()
+const toast = useToast()
+const picked = ref<LanguageCode[]>([])
+watch(opened, (p) => { picked.value = [...(p?.languages ?? [])] })
+async function assign(languages: LanguageCode[] | null): Promise<void> {
+  if (!opened.value) return
+  try {
+    await api(`/admin/agents/${opened.value.agentId}/languages`, { method: 'PUT', body: JSON.stringify({ languages }) })
+    toast.show(languages ? 'Languages saved' : 'The agent now chooses their languages')
+    opened.value = null
+    await presence.reload()
+  } catch { toast.show('Could not save the languages') }
+}
 
 const STATUS_LABEL: Record<string, string> = { available: 'Available', busy: 'On a call', acw: 'Wrap-up', break: 'Break', away: 'Away' }
 const STATUS_TONE: Record<string, string> = { available: 'ok', busy: 'vi', acw: 'vi', break: 'ye', away: 'bad' }
@@ -52,11 +68,25 @@ const RANGES: { id: ReportRange; label: string }[] = [{ id: '1', label: 'Today' 
           <tr v-if="presence.data.value && !rows.length" class="dte"><td colspan="4">Nobody has signed in yet.</td></tr>
         </tbody></table></div>
     </div>
-    <Modal :open="!!opened" :title="opened?.name ?? 'Agent'" wide @close="opened = null"><AgentProfileCard v-if="opened" :agent-id="opened.agentId" /></Modal>
+    <Modal :open="!!opened" :title="opened?.name ?? 'Agent'" wide @close="opened = null">
+      <fieldset v-if="opened && !opened.admin && session.role === 'admin'" class="ag-lang">
+        <legend>Languages this agent speaks on calls</legend>
+        <label v-for="(name, code) in LANGUAGE_NAMES" :key="code"><input v-model="picked" type="checkbox" :value="code" />{{ name }}</label>
+        <div class="btns">
+          <button class="y" :disabled="!picked.length" @click="assign(picked)">Save languages</button>
+          <button v-if="opened.assigned" @click="assign(null)">Let the agent choose</button>
+        </div>
+      </fieldset>
+      <AgentProfileCard v-if="opened" :agent-id="opened.agentId" />
+    </Modal>
   </div>
 </template>
 
 <style scoped>
+.ag-lang { border: 0; padding: 0; margin: 0 0 var(--sp-4); display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.ag-lang legend { margin-bottom: var(--sp-2); }
+.ag-lang label { display: inline-flex; gap: 6px; align-items: center; }
+.ag-lang .btns { flex-basis: 100%; }
 .ag-range { margin: 0 0 var(--sp-3); max-width: 340px; }
 .ag-empty { color: var(--text-muted); margin: 0; }
 </style>

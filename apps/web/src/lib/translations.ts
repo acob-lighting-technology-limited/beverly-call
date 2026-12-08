@@ -411,6 +411,7 @@ Remember my email on this device|Rántí ímeèlì mi lórí ẹ̀rọ yìí|Tun
 Signing in…|Ó ń wọlé…|Ana shiga…|Na-abanye…
 Sign in|Wọlé|Shiga|Banye
 Access is restricted to Beverly staff. Contact your administrator.|Àwọn òṣìṣẹ́ Beverly nìkan ló ní àyè. Kàn sí alákòóso rẹ.|Ma'aikatan Beverly ne kawai ke da dama. Tuntuɓi mai gudanarwa.|Naanị ndị ọrụ Beverly nwere ohere. Kpọtụrụ onye nchịkwa gị.
+An admin set your call languages.|Alákòóso ló yan àwọn èdè ìpè rẹ.|Mai gudanarwa ne ya zaɓi harsunan kiranka.|Onye nchịkwa họọrọ asụsụ oku gị.
 Save|Fi pamọ́|Ajiye|Chekwaa
 Open cases|Àwọn ọ̀ràn tó ṣí|Matsalolin da ke buɗe|Okwu mepere emepe
 Customer|Oníbàárà|Abokin ciniki|Onye ahịa
