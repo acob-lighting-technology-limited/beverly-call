@@ -11,6 +11,9 @@ import type { CommunicationsProvider } from './provider.js'
  */
 
 /** One voice callback, in the app's own terms. */
+/** The call note written when the carrier ends a browser call. */
+export const LINE_CLOSED = 'The phone network ended the call'
+
 export interface CallEvent {
   sessionId: string
   active: boolean

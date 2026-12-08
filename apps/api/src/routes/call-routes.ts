@@ -9,6 +9,7 @@ import { BeverlyError, phoneTail } from '../beverly/beverly-api.js'
 import { beverlyData } from '../beverly/beverly-data.js'
 import { ProviderUnavailable, toE164 } from '../telephony/provider.js'
 import { createCarrier } from '../telephony/index.js'
+import { LINE_CLOSED } from '../telephony/carrier.js'
 import { clientNameFor } from './presence-routes.js'
 import { notify, webPushSender } from '../notify/notify.js'
 import { hm } from '../time.js'
@@ -16,7 +17,7 @@ import { hm } from '../time.js'
 interface CustomerCtx { id: string; name: string; meter: string; area: string; balance: number | null }
 const ctxCache = new Map<string, { at: number; found: CustomerCtx | null }>()
 
-interface CallRow { id: string; caller_number: string; started_at: Date; language: string; customer_ref: string | null; meter_number: string | null; customer_name: string | null; agent_crm_id: string | null; direction?: 'inbound' | 'outbound'; queue?: string; answered_at?: Date | null }
+interface CallRow { id: string; caller_number: string; started_at: Date; language: string; customer_ref: string | null; meter_number: string | null; customer_name: string | null; agent_crm_id: string | null; direction?: 'inbound' | 'outbound'; queue?: string; answered_at?: Date | null; line_ended?: boolean }
 
 /** Live call state, notes, transfer, wrap-up and the browser softphone token. Only the call's own agent may act on it. */
 export const callRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): FastifyPluginAsync => async (app) => {
@@ -80,8 +81,9 @@ export const callRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): F
   app.get('/calls/active', { preHandler: agent }, async (req): Promise<ActiveCall | null> => {
     const me = req.session!.user
     const r = await pool.query<CallRow>(
-      `select id, caller_number, started_at, language, customer_ref, meter_number, customer_name, agent_crm_id, direction, queue, answered_at
-       from call_centre.calls where agent_crm_id = $1 and ended_at is null order by started_at desc limit 1`, [me.id])
+      `select id, caller_number, started_at, language, customer_ref, meter_number, customer_name, agent_crm_id, direction, queue, answered_at,
+       exists (select 1 from call_centre.call_notes n where n.call_id = calls.id and n.author_crm_id = 'system' and n.body = $2) as line_ended
+       from call_centre.calls where agent_crm_id = $1 and ended_at is null order by started_at desc limit 1`, [me.id, LINE_CLOSED])
     const call = r.rows[0]
     if (!call) return null
 
@@ -122,6 +124,7 @@ export const callRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): F
       outage: hit ? `${hit.message} until ${hit.until}` : null, direction: call.direction ?? 'inbound', recorded: call.queue !== 'dequeue',
       // An outgoing record is opened with answered_at equal to started_at; a later time is the real pick-up.
       answeredAt: call.direction === 'outbound' && call.answered_at && call.answered_at > call.started_at ? call.answered_at.toISOString() : null,
+      lineEnded: call.line_ended ?? false,
     }
   })
 

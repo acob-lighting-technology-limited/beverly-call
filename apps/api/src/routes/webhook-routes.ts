@@ -9,6 +9,7 @@ import { LANGUAGE_DIGITS } from '../routing/ivr.js'
 import { pickAgent, type Candidate } from '../routing/pick-agent.js'
 import { agentsOnShift } from '../shifts/store.js'
 import { notify, webPushSender } from '../notify/notify.js'
+import { LINE_CLOSED } from '../telephony/carrier.js'
 
 interface CallRow { id: string; queue: string; agent_crm_id: string | null; language: string }
 interface PresenceRow { agent_crm_id: string; client_name: string; status: string; languages: string[]; skills: string[]; idle_since: Date; last_seen: Date }
@@ -132,17 +133,27 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     return { kind: 'dial_agent', clientName: agent.clientName, callerId: env.AT_VIRTUAL_NUMBER, language, missedUrl }
   }
 
+  /** The carrier has ended a browser call: keep the cost and how long they talked, and note the end for the agent's screen. */
+  const lineClosed = async (ev: CallEvent): Promise<void> => {
+    await pool.query(
+      `update call_centre.calls set cost_ngn = coalesce($2, cost_ngn),
+         answered_at = case when $3::int > 0 and (answered_at is null or answered_at <= started_at) then greatest(started_at, now() - make_interval(secs => $3::int)) else answered_at end
+       where at_session_id = $1`, [ev.sessionId, ev.costNgn ?? null, ev.talkSeconds ?? 0])
+    await pool.query(
+      `insert into call_centre.call_notes (call_id, author_crm_id, author_name, body)
+       select c.id, 'system', 'Phone network', $2 from call_centre.calls c where c.at_session_id = $1
+       and not exists (select 1 from call_centre.call_notes n where n.call_id = c.id and n.author_crm_id = 'system' and n.body = $2)`,
+      [ev.sessionId, LINE_CLOSED])
+  }
+
   /**
    * A call placed from an agent's browser softphone. The carrier only connects it to the customer of that agent's open
    * outgoing call, so a softphone token cannot be used to ring any other number on our bill.
    */
   async function softphoneCall(ev: CallEvent): Promise<CallAction> {
     if (!ev.active) {
-      // The call stays open for wrap-up; the carrier's cost and how long they talked are recorded here.
-      await pool.query(
-        `update call_centre.calls set cost_ngn = coalesce($2, cost_ngn),
-           answered_at = case when $3::int > 0 and (answered_at is null or answered_at <= started_at) then greatest(started_at, now() - make_interval(secs => $3::int)) else answered_at end
-         where at_session_id = $1`, [ev.sessionId, ev.costNgn ?? null, ev.talkSeconds ?? 0])
+      // The call stays open for wrap-up.
+      await lineClosed(ev)
       return NOTHING
     }
     // The agent asked for the next caller on hold: bridge them from the carrier's queue.
@@ -202,6 +213,8 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
       if (ev.direction === 'outbound') return answer(await platformCall(ev, call))
       return answer(await route(ev, call, Number(q.nokey) || 0))
     }
+
+    if (ev.fromClient) await lineClosed(ev)
 
     // A caller who hung up while on hold still gets called back.
     if (call.queue === 'waiting') {

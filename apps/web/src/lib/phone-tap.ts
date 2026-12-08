@@ -11,6 +11,9 @@ const text = (v: unknown): string | undefined => (typeof v === 'string' || typeo
 export function readReply(raw: string): PhoneReply | null {
   let root: unknown
   try { root = JSON.parse(raw) } catch { return null }
+  // The gateway closing the line: no event inside, so the library says nothing to us.
+  const top = root as { janus?: unknown; reason?: unknown } | null
+  if (top && top.janus === 'hangup') return { event: 'hangup', reason: text(top.reason), failed: false }
   const queue: unknown[] = [root]
   while (queue.length) {
     const o = queue.shift()

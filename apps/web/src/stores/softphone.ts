@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { api } from '@/lib/api'
 import { tapPhoneService, type PhoneReply } from '@/lib/phone-tap'
 import { listenForAnswer, tapRemoteAudio } from '@/lib/answer-detect'
+import { startRingback, stopRingback } from '@/lib/ringtone'
 
 /** `+234…` form the carrier dials: 0803… and 234803… both become +234803…. */
 export function toDialable(n: string): string {
@@ -64,21 +65,28 @@ export const useSoftphone = defineStore('softphone', () => {
   const failure = ref<string | null>(null)
   let ack: ReturnType<typeof setTimeout> | undefined
 
-  let stopWatching: (() => void) | null = null
-  const unwatch = (): void => { stopWatching?.(); stopWatching = null }
-  /** Waits for the pick-up: the sound on the line, and what the carrier has told the server. */
+  let stopListening: (() => void) | null = null
+  let poll: ReturnType<typeof setInterval> | undefined
+  const unwatch = (): void => { stopListening?.(); stopListening = null; clearInterval(poll) }
+  /**
+   * Waits for the pick-up (the sound on the line, or the carrier telling the server) and for the end of the call, which
+   * the phone service does not always tell the browser.
+   */
   function watchForAnswer(): void {
     unwatch()
-    const quiet = listenForAnswer(() => markAnswered())
-    const poll = setInterval(() => {
+    stopListening = listenForAnswer(() => markAnswered())
+    poll = setInterval(() => {
       const mine = outgoing.value?.startedAt
-      void api<{ answeredAt?: string | null } | null>('/calls/active')
-        ?.then((c) => { if (c?.answeredAt && outgoing.value?.startedAt === mine) markAnswered() })
+      void api<{ answeredAt?: string | null; lineEnded?: boolean } | null>('/calls/active')
+        ?.then((c) => {
+          if (!c || outgoing.value?.startedAt !== mine) return
+          if (c.answeredAt) markAnswered()
+          if (c.lineEnded) hangup()
+        })
         .catch(() => undefined)
     }, 1500)
-    stopWatching = () => { quiet(); clearInterval(poll) }
   }
-  function reset(): void { unwatch(); clearTimeout(ack); ringing.value = null; dialling.value = false; connected.value = false; muted.value = false; held.value = false }
+  function reset(): void { unwatch(); stopRingback(); clearTimeout(ack); ringing.value = null; dialling.value = false; connected.value = false; muted.value = false; held.value = false }
   const stage = (s: Outgoing['stage']): void => { if (outgoing.value) outgoing.value = { ...outgoing.value, stage: s } }
 
   /** Keeps the phone service's answer with the call, so a failure can be read afterwards in the call log. */
@@ -100,6 +108,11 @@ export const useSoftphone = defineStore('softphone', () => {
     if (r.failed && r.event === 'registration_failed') report('registration_failed', r)
     else if (r.failed) failDial(r)
     else if (r.event === 'hangup' && dialling.value && !connected.value) failDial(r)
+    else if (r.event === 'hangup' && connected.value) {
+      // The library does not report every way a call can end. Give it a moment, then close the call ourselves.
+      const mine = outgoing.value?.startedAt
+      setTimeout(() => { if (connected.value && outgoing.value?.startedAt === mine) hangup() }, 1000)
+    }
   }
 
   function drop(): void {
@@ -132,7 +145,7 @@ export const useSoftphone = defineStore('softphone', () => {
       tapPhoneService(heard)
       tapRemoteAudio()
       if (mine !== generation || !wanted) return
-      const c = new (sdk.default ?? sdk).Client(token, { sounds: { ringing: SILENCE } })
+      const c = new (sdk.default ?? sdk).Client(token, { sounds: { ringing: SILENCE, dialing: SILENCE } })
       client = c
       watchdog = setTimeout(() => { if (mine === generation) reconnect() }, READY_TIMEOUT_MS)
       const on = (name: string, fn: (p?: { from?: string }) => void) => c.on(name, (p) => { if (mine === generation) fn(p) }, false)
@@ -150,19 +163,22 @@ export const useSoftphone = defineStore('softphone', () => {
         stage('open')
         watchForAnswer()
       })
-      on('hangup', () => {
-        const had = connected.value || dialling.value
-        reset()
-        if (!had) return
-        const o = outgoing.value
-        unanswered.value = !!o && !o.answeredAt
-        if (o?.answeredAt) outgoing.value = null
-        else stage('ended')
-        ended.value++
-      })
+      on('hangup', closed)
     } catch {
       if (mine === generation) reconnect()
     }
+  }
+
+  /** The call is over: show it as ended, or go to wrap-up if they had answered. */
+  function closed(): void {
+    const had = connected.value || dialling.value
+    reset()
+    if (!had) return
+    const o = outgoing.value
+    unanswered.value = !!o && !o.answeredAt
+    if (o?.answeredAt) outgoing.value = null
+    else stage('ended')
+    ended.value++
   }
 
   function start(): void { if (wanted) return; wanted = true; attempts = 0; void connect() }
@@ -177,19 +193,22 @@ export const useSoftphone = defineStore('softphone', () => {
     failure.value = null
     ack = setTimeout(() => failDial({}), DIAL_ACK_MS)
     client.call(toDialable(number))
+    if (!opts.internal) startRingback()
     return true
   }
   const answer = (): void => client?.answer()
   /** The library throws if its connection has already gone; there is nothing left to hang up then. */
   const endLine = (): void => { try { client?.hangup() } catch { /* already gone */ } }
-  const hangup = (): void => { if (busy.value) endLine() }
+  /** The screen is closed here and now: the phone service says nothing back about a call that has already gone. */
+  const hangup = (): void => { if (busy.value) { endLine(); closed() } }
   const setMuted = (v: boolean): void => { muted.value = v; if (connected.value) { if (v) client?.mute(); else client?.unmute() } }
   const setHeld = (v: boolean): void => { held.value = v; if (connected.value) { if (v) client?.hold(); else client?.unhold() } }
   const dtmf = (k: string): void => { if (connected.value) client?.dtmf(k) }
 
   function markAnswered(): void {
     if (!outgoing.value || outgoing.value.answeredAt || !connected.value) return
-    unwatch()
+    stopListening?.()
+    stopRingback()
     outgoing.value = { ...outgoing.value, stage: 'answered', answeredAt: Date.now() }
   }
   const minimise = (v: boolean): void => { if (outgoing.value) outgoing.value = { ...outgoing.value, minimised: v } }

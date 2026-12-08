@@ -42,6 +42,19 @@ describe('browser softphone', () => {
     expect((await h.pool.query('select 1 from call_centre.recordings')).rowCount).toBe(1)
   })
 
+  it('tells the agent’s screen when the carrier has ended the call', async () => {
+    await online(); await openOutbound()
+    const a = await h.as('agent1@x.test')
+    await dial()
+    expect((await h.get('/api/calls/active', a)).json.lineEnded).toBe(false)
+    // As the carrier sends it: finished, with a recording and the talk time.
+    await h.pool.query(`update call_centre.calls set started_at = now() - interval '40 seconds', answered_at = now() - interval '40 seconds'`)
+    await dial({ isActive: '0', callSessionState: 'Completed', durationInSeconds: '15', dialDurationInSeconds: '14', recordingUrl: 'https://rec.test/e.mp3' })
+    const after = (await h.get('/api/calls/active', a)).json
+    expect(after.lineEnded).toBe(true)
+    expect(after.answeredAt).toEqual(expect.any(String))
+  })
+
   it('refuses any other number, or a softphone with no open outgoing call', async () => {
     await online()
     expect((await dial()).body).toContain('<Reject/>')

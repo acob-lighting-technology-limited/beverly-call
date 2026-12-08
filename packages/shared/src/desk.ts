@@ -46,6 +46,8 @@ export const activeCallSchema = z.object({
   recorded: z.boolean().default(true),
   /** Outgoing calls only: when the carrier reported the person picking up. */
   answeredAt: z.string().nullable().optional(),
+  /** The carrier has ended the call, whether or not the browser was told. */
+  lineEnded: z.boolean().optional(),
 })
 export type ActiveCall = z.infer<typeof activeCallSchema>
 /** Answer to "call this customer": the call now open on the agent's call screen, and the number to dial on their own phone or dialler. */

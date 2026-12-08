@@ -69,6 +69,36 @@ export function stopRingtone(): void {
   element = null
 }
 
+let ringback: ReturnType<typeof setInterval> | undefined
+let ringbackNodes: OscillatorNode[] = []
+
+export function stopRingback(): void {
+  clearInterval(ringback)
+  for (const n of ringbackNodes) { try { n.stop() } catch { /* already stopped */ } }
+  ringbackNodes = []
+}
+
+/** What the agent hears while the other phone rings: one second of tone, three seconds apart, until stopRingback(). */
+export function startRingback(): void {
+  stopRingback()
+  const c = context()
+  if (!c) return
+  const beat = (): void => {
+    const gain = c.createGain(), o = c.createOscillator(), t = c.currentTime
+    gain.gain.setValueAtTime(0, t)
+    gain.gain.linearRampToValueAtTime(0.12, t + 0.03)
+    gain.gain.setValueAtTime(0.12, t + 0.97)
+    gain.gain.linearRampToValueAtTime(0, t + 1)
+    o.frequency.value = 425
+    o.connect(gain).connect(c.destination)
+    o.start(t)
+    o.stop(t + 1)
+    ringbackNodes = [o]
+  }
+  beat()
+  ringback = setInterval(beat, 4000)
+}
+
 /** Rings until stopRingtone(). */
 export function startRingtone(choice: Ringtone): void {
   stopRingtone()

@@ -105,6 +105,23 @@ describe('the outgoing call screen state', () => {
     expect(phone.ended).toBe(1)
   })
 
+  it('ends the call when the server says the network ended it', async () => {
+    const phone = await ready()
+    phone.call('08030000000'); events.calling!(); events.callaccepted!()
+    api.mockImplementation(async (p: string) => (p === '/calls/active' ? { lineEnded: true } : { token: 't' }) as never)
+    await vi.advanceTimersByTimeAsync(1600)
+    expect(phone.outgoing?.stage).toBe('ended')
+    expect(phone.busy).toBe(false)
+  })
+
+  it('hang up closes the call even when the service says nothing back', async () => {
+    const phone = await ready()
+    phone.call('08030000000'); events.calling!(); events.callaccepted!()
+    phone.hangup()
+    expect(phone.busy).toBe(false)
+    expect(phone.outgoing?.stage).toBe('ended')
+  })
+
   it('cancelling hangs up once and counts one ended call', async () => {
     const phone = await ready()
     phone.call('08162300002')
