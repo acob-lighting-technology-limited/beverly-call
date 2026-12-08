@@ -52,27 +52,61 @@ export async function openFloat(phone: FloatPhone): Promise<void> {
   const api = pip()
   if (!api) return
   if (api.window) { api.window.focus(); return }
-  const w = await api.requestWindow({ width: 300, height: 180 })
+  const w = await api.requestWindow({ width: 300, height: 200 })
   const d = w.document
   d.title = 'Beverly Call'
-  d.body.style.cssText = 'margin:0;height:100vh;display:grid;place-content:center;justify-items:center;gap:10px;font:14px system-ui;background:#222226;color:#fff;text-align:center'
+  d.body.style.cssText = 'margin:0;height:100vh;overflow:hidden;position:relative;display:grid;place-content:center;justify-items:center;gap:8px;font:14px system-ui;background:radial-gradient(120% 120% at 50% 0%,#1d4426 0%,#101a13 70%);color:#fff;text-align:center'
+  // The logo sits large and faint behind the words, so they stay easy to read, and small and clear above them.
+  const logo = (css: string): HTMLImageElement => {
+    const img = d.createElement('img')
+    img.src = new URL('/brand/pue-mark-light.png', location.origin).href
+    img.alt = ''
+    img.style.cssText = css
+    return img
+  }
+  const watermark = logo('position:absolute;right:-12%;bottom:-30%;width:75%;max-width:none;opacity:.12;pointer-events:none')
+  const mark = logo('position:relative;width:52px;height:52px;object-fit:contain')
+  const dot = d.createElement('i')
+  dot.style.cssText = 'display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:1px'
+  const label = d.createElement('span')
   const title = d.createElement('b'), sub = d.createElement('span'), row = d.createElement('div')
-  row.style.cssText = 'display:flex;gap:10px'
-  const button = (label: string, colour: string, run: () => void) => {
+  title.style.cssText = 'position:relative;font-size:15px;font-weight:600'
+  title.append(dot, label)
+  sub.style.cssText = 'position:relative;opacity:.75'
+  row.style.cssText = 'position:relative;display:flex;gap:10px'
+  // Liquid glass: a tinted, see-through pill that bends the watermark behind it, with a bright top rim and a soft glow.
+  const glass = d.createElement('style')
+  glass.textContent = `
+    .g{position:relative;overflow:hidden;isolation:isolate;border:1px solid rgba(255,255,255,.28);border-radius:99px;padding:10px 24px;color:#fff;font:inherit;font-weight:600;cursor:pointer;
+      background:linear-gradient(180deg,rgba(255,255,255,.22),rgba(255,255,255,.04) 45%,rgba(0,0,0,.08)),rgb(var(--c) / .82);
+      -webkit-backdrop-filter:blur(10px) saturate(180%);backdrop-filter:blur(10px) saturate(180%);
+      box-shadow:inset 0 1px 1px rgba(255,255,255,.55),inset 0 -6px 12px rgb(var(--c) / .45),0 6px 18px rgb(var(--c) / .35);
+      text-shadow:0 1px 2px rgba(0,0,0,.35);transition:transform .15s,filter .15s}
+    .g::before{content:"";position:absolute;left:12%;right:12%;top:2px;height:38%;border-radius:99px;background:linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,0));z-index:-1}
+    .g:hover{filter:brightness(1.15);transform:translateY(-1px)}
+    .g:active{transform:scale(.96)}
+    .g:focus-visible{outline:2px solid #fff;outline-offset:2px}
+    .g[hidden]{display:none}
+    @media (prefers-reduced-motion:reduce){.g{transition:none}}`
+  d.head.append(glass)
+  const button = (label: string, rgb: string, run: () => void) => {
     const b = d.createElement('button')
     b.textContent = label
-    b.style.cssText = `border:0;border-radius:99px;padding:10px 20px;color:#fff;font:inherit;cursor:pointer;background:${colour}`
+    b.className = 'g'
+    b.style.setProperty('--c', rgb)
     b.onclick = run
     return b
   }
-  const answer = button('Answer', '#1e8e5a', () => { phone.answer(); window.focus() })
-  const end = button('Decline', '#c0392b', () => phone.hangup())
+  const answer = button('Answer', '80 194 59', () => { phone.answer(); window.focus() })
+  const end = button('Decline', '255 99 99', () => phone.hangup())
   row.append(end, answer)
-  d.body.append(title, sub, row)
+  d.body.append(watermark, mark, title, sub, row)
   redraw = () => {
     const stage = phone.outgoing?.stage
-    title.textContent = phone.ringing ? 'Incoming call' : stage === 'ringing' || stage === 'open' ? 'Ringing…' : phone.connected ? 'On a call' : phone.dialling ? 'Calling…' : phone.state === 'ready' ? 'Ready for calls' : 'Phone not connected'
+    label.textContent = phone.ringing ? 'Incoming call' : stage === 'ringing' || stage === 'open' ? 'Ringing…' : phone.connected ? 'On a call' : phone.dialling ? 'Calling…' : phone.state === 'ready' ? 'Ready for calls' : 'Phone not connected'
+    dot.style.background = phone.ringing || stage === 'ringing' || stage === 'open' || phone.dialling ? '#f5b93b' : phone.connected || phone.state === 'ready' ? '#3ddc84' : '#ff6b5e'
     sub.textContent = phone.ringing ?? ''
+    sub.hidden = !phone.ringing
     answer.hidden = !phone.ringing
     end.hidden = !phone.ringing && !phone.connected && !phone.dialling
     end.textContent = phone.ringing ? 'Decline' : 'Hang up'
