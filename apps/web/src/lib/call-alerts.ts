@@ -1,0 +1,68 @@
+/**
+ * Being reachable while the agent works in another program. Two things, both limited to what browsers allow:
+ *  - a system notification with Answer and Decline while Beverly Call is not in front, and
+ *  - a small always-on-top window (desktop Chrome and Edge only) that the agent opens once.
+ * Neither works if Beverly Call is closed: the phone itself lives in the open page.
+ */
+export const CALL_TAG = 'incoming-call'
+
+export interface FloatPhone { state: string; ringing: string | null; connected: boolean; answer(): void; hangup(): void }
+
+interface PipApi { requestWindow(o: { width: number; height: number }): Promise<Window>; window: Window | null }
+const pip = (): PipApi | undefined => (globalThis as { documentPictureInPicture?: PipApi }).documentPictureInPicture
+
+export const canFloat = (): boolean => !!pip()
+export const notifyPermission = (): NotificationPermission | 'unsupported' => (typeof Notification === 'undefined' ? 'unsupported' : Notification.permission)
+export const askToNotify = async (): Promise<NotificationPermission | 'unsupported'> => (typeof Notification === 'undefined' ? 'unsupported' : Notification.requestPermission())
+
+export async function showRinging(from: string): Promise<void> {
+  if (notifyPermission() !== 'granted' || !('serviceWorker' in navigator) || (document.visibilityState === 'visible' && document.hasFocus())) return
+  const reg = await navigator.serviceWorker.getRegistration('/')
+  await reg?.showNotification('Incoming call', {
+    body: from, tag: CALL_TAG, renotify: true, requireInteraction: true, icon: '/icons/icon-192.png', badge: '/icons/badge-96.png',
+    data: { link: '/call', call: true }, actions: [{ action: 'answer', title: 'Answer' }, { action: 'decline', title: 'Decline' }],
+  } as NotificationOptions)
+}
+
+export async function clearRinging(): Promise<void> {
+  if (!('serviceWorker' in navigator)) return
+  const reg = await navigator.serviceWorker.getRegistration('/')
+  for (const n of (await reg?.getNotifications({ tag: CALL_TAG })) ?? []) n.close()
+}
+
+let redraw: (() => void) | null = null
+/** Call after any change to the phone so the floating window matches. */
+export const refreshFloat = (): void => redraw?.()
+
+/** Opens the always-on-top window. Must be called from a click. */
+export async function openFloat(phone: FloatPhone): Promise<void> {
+  const api = pip()
+  if (!api) return
+  if (api.window) { api.window.focus(); return }
+  const w = await api.requestWindow({ width: 300, height: 180 })
+  const d = w.document
+  d.title = 'Beverly Call'
+  d.body.style.cssText = 'margin:0;height:100vh;display:grid;place-content:center;justify-items:center;gap:10px;font:14px system-ui;background:#222226;color:#fff;text-align:center'
+  const title = d.createElement('b'), sub = d.createElement('span'), row = d.createElement('div')
+  row.style.cssText = 'display:flex;gap:10px'
+  const button = (label: string, colour: string, run: () => void) => {
+    const b = d.createElement('button')
+    b.textContent = label
+    b.style.cssText = `border:0;border-radius:99px;padding:10px 20px;color:#fff;font:inherit;cursor:pointer;background:${colour}`
+    b.onclick = run
+    return b
+  }
+  const answer = button('Answer', '#1e8e5a', () => { phone.answer(); window.focus() })
+  const end = button('Decline', '#c0392b', () => phone.hangup())
+  row.append(end, answer)
+  d.body.append(title, sub, row)
+  redraw = () => {
+    title.textContent = phone.ringing ? 'Incoming call' : phone.connected ? 'On a call' : phone.state === 'ready' ? 'Ready for calls' : 'Phone not connected'
+    sub.textContent = phone.ringing ?? ''
+    answer.hidden = !phone.ringing
+    end.hidden = !phone.ringing && !phone.connected
+    end.textContent = phone.ringing ? 'Decline' : 'Hang up'
+  }
+  redraw()
+  w.addEventListener('pagehide', () => { redraw = null })
+}

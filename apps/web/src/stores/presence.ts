@@ -4,6 +4,7 @@ import type { PresenceStatus, SelfPresenceStatus } from '@beverly-call/shared'
 import { api } from '@/lib/api'
 import { useSession } from '@/stores/session'
 import { useSettings } from '@/stores/settings'
+import { useSoftphone } from '@/stores/softphone'
 
 const HEARTBEAT_MS = 30_000
 const IDLE_CHECK_MS = 30_000
@@ -69,7 +70,11 @@ export const usePresence = defineStore('presence', () => {
   }
 
   function noteActivity(): void { lastActive = Date.now() }
+  /** The browser phone is connected, so I can be rung even while I work in another program. */
+  const reachable = (): boolean => useSoftphone().state === 'ready'
   function checkIdle(): void {
+    // Hidden with a live phone means I am working elsewhere, which this page cannot see: not idle.
+    if (document.hidden && reachable()) { lastActive = Date.now(); return }
     const minutes = useSettings().p.autoAwayMin
     if (!minutes || choice.value !== 'available' || locked.value) return
     if (Date.now() - lastActive >= minutes * 60_000) void set('away', 'idle')
@@ -80,7 +85,7 @@ export const usePresence = defineStore('presence', () => {
     await restore()
     await beat()
     lastActive = Date.now()
-    beatTimer = window.setInterval(() => { if (!document.hidden) void beat() }, HEARTBEAT_MS)
+    beatTimer = window.setInterval(() => { if (!document.hidden || reachable()) void beat() }, HEARTBEAT_MS)
     idleTimer = window.setInterval(checkIdle, IDLE_CHECK_MS)
     tick = window.setInterval(() => { now.value = Date.now() }, 1000)
     for (const ev of ['pointerdown', 'keydown', 'touchstart', 'wheel']) document.addEventListener(ev, noteActivity, { passive: true, capture: true })

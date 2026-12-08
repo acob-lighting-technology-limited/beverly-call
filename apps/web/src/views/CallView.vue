@@ -16,6 +16,7 @@ import { useToast } from '@/stores/toast'
 import { useUi } from '@/stores/ui'
 import { usePresence } from '@/stores/presence'
 import { useSoftphone } from '@/stores/softphone'
+import { askToNotify, canFloat, notifyPermission, openFloat } from '@/lib/call-alerts'
 
 const router = useRouter()
 const settings = useSettings()
@@ -43,6 +44,9 @@ watch(muted, (v) => phone.setMuted(v))
 watch(held, (v) => phone.setHeld(v))
 watch(() => phone.ended, () => { if (call.value) { popup.value = null; wrapOpen.value = true } })
 function dial(): void { if (call.value && !phone.call(call.value.number)) toast.show('The browser phone is not ready') }
+const alerts = ref(notifyPermission())
+async function allowAlerts(): Promise<void> { alerts.value = await askToNotify() }
+function float(): void { void openFloat(phone).catch(() => toast.show('Could not open the floating window')) }
 function endCall(): void { phone.hangup(); wrapOpen.value = true }
 let tick = 0
 let poll = 0
@@ -125,7 +129,13 @@ const onTouchEnd = (e: TouchEvent) => { if (touchY - e.changedTouches[0]!.client
     <div class="cf" @touchstart.passive="onTouchStart" @touchend="onTouchEnd">
       <div class="ct"><span v-if="call?.direction === 'outbound' && !talked" class="rec rec-off" title="Not recorded unless you call from this browser.">Outgoing</span><span v-else class="rec">REC</span></div>
       <div v-if="loading" class="mid"><div class="sub">Checking for your active call…</div></div>
-      <div v-else-if="!call" class="mid"><div class="nm">No active call</div><div class="sub">{{ presence.status === 'available' ? 'You are available. Calls will appear here.' : 'Set yourself to Available to receive calls.' }}</div></div>
+      <div v-else-if="!call" class="mid"><div class="nm">No active call</div><div class="sub">{{ presence.status === 'available' ? 'You are available. Calls will appear here.' : 'Set yourself to Available to receive calls.' }}</div>
+        <div v-if="phone.state !== 'off'" class="ctx">
+          <button v-if="alerts === 'default'" class="chipb" @click="allowAlerts"><Icon name="alert" />Alert me when I am in another app</button>
+          <button v-if="canFloat()" class="chipb" @click="float"><Icon name="phone" />Float call window</button>
+        </div>
+        <div v-if="phone.state === 'unavailable'" class="sub" role="status">Browser phone not connected. Reconnecting…</div>
+        <div v-if="alerts === 'denied'" class="sub">Notifications are blocked for this site, so calls cannot alert you from other apps.</div></div>
       <template v-else>
         <div class="mid">
           <div class="av" aria-hidden="true">{{ initials }}</div>

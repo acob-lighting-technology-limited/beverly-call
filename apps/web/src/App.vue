@@ -17,6 +17,7 @@ import StatusPicker from '@/components/StatusPicker.vue'
 import PresenceBar from '@/components/PresenceBar.vue'
 import { usePresence } from '@/stores/presence'
 import { useSoftphone } from '@/stores/softphone'
+import { clearRinging, refreshFloat, showRinging } from '@/lib/call-alerts'
 import IncomingCallScreen from '@/components/IncomingCallScreen.vue'
 import { useToast } from '@/stores/toast'
 import { useUi } from '@/stores/ui'
@@ -58,6 +59,14 @@ watch(() => (session.user && session.user.role !== 'admin' ? session.user.id : n
   softphone.stop()
   if (id) softphone.start()
 }, { immediate: true })
+
+watch(() => softphone.ringing, (from) => { void (from ? showRinging(from) : clearRinging()) })
+watch(() => [softphone.state, softphone.ringing, softphone.connected], refreshFloat)
+/* Answer or Decline pressed on the system notification. Only the tab that is ringing reacts. */
+navigator.serviceWorker?.addEventListener('message', (e: MessageEvent<{ type?: string; action?: string }>) => {
+  if (e.data?.type !== 'call' || !softphone.ringing) return
+  if (e.data.action === 'answer') softphone.answer(); else if (e.data.action === 'decline') softphone.hangup()
+})
 
 /* ---- Call pill: shown on every screen except the call screen while a call is live ---- */
 const live = ref<{ name: string; startedAt: string } | null>(null)

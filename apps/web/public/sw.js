@@ -53,11 +53,15 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
   const link = (event.notification.data && event.notification.data.link) || '/'
+  const ring = event.notification.data && event.notification.data.call
   event.waitUntil((async () => {
     const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
     const target = all.find((c) => c.visibilityState === 'visible') || all[0]
     if (target) {
+      // Decline leaves the agent where they are; anything else brings the app forward.
+      if (ring && event.action === 'decline') { for (const c of all) c.postMessage({ type: 'call', action: 'decline' }); return }
       await target.focus()
+      if (ring && event.action === 'answer') for (const c of all) c.postMessage({ type: 'call', action: 'answer' })
       target.postMessage({ type: 'navigate', link })
       return
     }
