@@ -14,6 +14,7 @@ export function toDialable(n: string): string {
 const RETRY_MS = [2_000, 10_000, 30_000, 60_000]
 /** The SDK can fail without raising any event (it throws inside its own close handler), so silence counts as failure. */
 const READY_TIMEOUT_MS = 15_000
+const SILENCE = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA=='
 
 /**
  * The agent's phone in the browser (Africa's Talking WebRTC client). It lives in a store, not a screen, so a call rings
@@ -62,7 +63,7 @@ export const useSoftphone = defineStore('softphone', () => {
       const { token } = await api<{ token: string }>('/softphone/token')
       const sdk = await import('africastalking-client')
       if (mine !== generation || !wanted) return
-      const c = new (sdk.default ?? sdk).Client(token)
+      const c = new (sdk.default ?? sdk).Client(token, { sounds: { ringing: SILENCE } })
       client = c
       watchdog = setTimeout(() => { if (mine === generation) reconnect() }, READY_TIMEOUT_MS)
       const on = (name: string, fn: (p?: { from?: string }) => void) => c.on(name, (p) => { if (mine === generation) fn(p) }, false)

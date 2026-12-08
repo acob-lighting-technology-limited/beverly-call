@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RingtonePicker from '@/components/panels/RingtonePicker.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { INTERFACE_LOCALES } from '@beverly-call/shared'
 import SidePanel from '@/components/SidePanel.vue'
@@ -87,6 +88,7 @@ function setSounds(v: boolean): void { s.p.sounds = v; try { localStorage.setIte
 
     <h3>Notifications</h3>
     <label class="sw"><span>Alert sounds</span><input :checked="s.p.sounds" type="checkbox" @change="setSounds(($event.target as HTMLInputElement).checked)" /></label>
+    <RingtonePicker />
     <label class="sw"><span>Escalation alerts</span><input :checked="!s.p.mute.esc" type="checkbox" @change="s.p.mute.esc = !($event.target as HTMLInputElement).checked" /></label>
     <label class="sw"><span>Callback alerts</span><input :checked="!s.p.mute.cb" type="checkbox" @change="s.p.mute.cb = !($event.target as HTMLInputElement).checked" /></label>
     <label class="sw"><span>System alerts</span><input :checked="!s.p.mute.sys" type="checkbox" @change="s.p.mute.sys = !($event.target as HTMLInputElement).checked" /></label>

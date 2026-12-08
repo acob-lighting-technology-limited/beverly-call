@@ -6,6 +6,7 @@ import { useToast } from '@/stores/toast'
 import { useSettings } from '@/stores/settings'
 import { useSession } from '@/stores/session'
 import { playChime, playRing } from '@/lib/tones'
+import { useSoftphone } from '@/stores/softphone'
 import { syncPush } from '@/lib/pwa'
 
 const POLL_MS = 30_000
@@ -38,7 +39,9 @@ export const useInbox = defineStore('inbox', () => {
           if (!n.unread || seen.has(n.key) || settings.p.mute[n.category]) continue
           toast.show(n.title)
           // A ringing call is never muted by category; everything else chimes once.
-          if (CALL_ALERT_TITLES.includes(n.title)) playRing(settings.p.sounds); else playChime(settings.p.sounds)
+          // With the browser phone connected the chosen ringtone rings the call; a second ring here would clash.
+          if (!CALL_ALERT_TITLES.includes(n.title)) playChime(settings.p.sounds)
+          else if (useSoftphone().state !== 'ready') playRing(settings.p.sounds)
         }
       }
       seen = new Set(next.map((n) => n.key))

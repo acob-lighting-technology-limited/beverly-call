@@ -12,8 +12,10 @@ interface AtClient {
   destroy?(): void
 }
 
+interface AtClientOptions { sounds?: { ringing?: string; dialing?: string } }
+
 declare module 'africastalking-client' {
-  const Africastalking: { Client: new (token: string) => AtClient }
+  const Africastalking: { Client: new (token: string, options?: AtClientOptions) => AtClient }
   export default Africastalking
-  export const Client: new (token: string) => AtClient
+  export const Client: new (token: string, options?: AtClientOptions) => AtClient
 }

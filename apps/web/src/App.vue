@@ -18,6 +18,7 @@ import PresenceBar from '@/components/PresenceBar.vue'
 import { usePresence } from '@/stores/presence'
 import { useSoftphone } from '@/stores/softphone'
 import { clearRinging, refreshFloat, showRinging } from '@/lib/call-alerts'
+import { startRingtone, stopRingtone, unlockAudio } from '@/lib/ringtone'
 import IncomingCallScreen from '@/components/IncomingCallScreen.vue'
 import { useToast } from '@/stores/toast'
 import { useUi } from '@/stores/ui'
@@ -60,7 +61,12 @@ watch(() => (session.user && session.user.role !== 'admin' ? session.user.id : n
   if (id) softphone.start()
 }, { immediate: true })
 
-watch(() => softphone.ringing, (from) => { void (from ? showRinging(from) : clearRinging()) })
+watch(() => softphone.ringing, (from) => {
+  if (!from) { stopRingtone(); void clearRinging(); return }
+  if (settings.p.sounds) startRingtone(settings.p.ringtone)
+  void showRinging(from, settings.p.sounds && settings.p.ringtone === 'device')
+})
+document.addEventListener('pointerdown', unlockAudio, { once: true })
 watch(() => [softphone.state, softphone.ringing, softphone.connected], refreshFloat)
 /* Answer or Decline pressed on the system notification. Only the tab that is ringing reacts. */
 navigator.serviceWorker?.addEventListener('message', (e: MessageEvent<{ type?: string; action?: string }>) => {

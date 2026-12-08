@@ -15,11 +15,12 @@ export const canFloat = (): boolean => !!pip()
 export const notifyPermission = (): NotificationPermission | 'unsupported' => (typeof Notification === 'undefined' ? 'unsupported' : Notification.permission)
 export const askToNotify = async (): Promise<NotificationPermission | 'unsupported'> => (typeof Notification === 'undefined' ? 'unsupported' : Notification.requestPermission())
 
-export async function showRinging(from: string): Promise<void> {
-  if (notifyPermission() !== 'granted' || !('serviceWorker' in navigator) || (document.visibilityState === 'visible' && document.hasFocus())) return
+/** `deviceSound`: the notification is the ringtone, so it shows even when the app is in front and is not silenced. */
+export async function showRinging(from: string, deviceSound = false): Promise<void> {
+  if (notifyPermission() !== 'granted' || !('serviceWorker' in navigator) || (!deviceSound && document.visibilityState === 'visible' && document.hasFocus())) return
   const reg = await navigator.serviceWorker.getRegistration('/')
   await reg?.showNotification('Incoming call', {
-    body: from, tag: CALL_TAG, renotify: true, requireInteraction: true, icon: '/icons/icon-192.png', badge: '/icons/badge-96.png',
+    body: from, tag: CALL_TAG, renotify: true, requireInteraction: true, silent: !deviceSound, icon: '/icons/icon-192.png', badge: '/icons/badge-96.png',
     data: { link: '/call', call: true }, actions: [{ action: 'answer', title: 'Answer' }, { action: 'decline', title: 'Decline' }],
   } as NotificationOptions)
 }

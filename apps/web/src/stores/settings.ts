@@ -3,6 +3,7 @@ import { ref, watch } from 'vue'
 import type { InterfaceLocale } from '@beverly-call/shared'
 import { resolveLocale, setLocale, storedLocale } from '@/lib/locale'
 import type { ThemeMode } from '@/types'
+import type { Ringtone } from '@/lib/ringtone'
 
 const KEY = 'bc.prefs'
 const TIMEOUT_MIGRATED = 'bc.prefs.timeout8h'
@@ -18,6 +19,7 @@ export interface Prefs {
   reduceMotion: boolean
   lang: InterfaceLocale        // interface language only. Pidgin is a spoken (call) language, not an interface one.
   sounds: boolean
+  ringtone: Ringtone
   sessionTimeoutMin: number   // 0 = off
   autoAwayMin: number         // minutes idle before an Available person is set to Away; 0 = off
   mute: { esc: boolean; cb: boolean; sys: boolean }
@@ -25,7 +27,7 @@ export interface Prefs {
 
 const DEFAULTS: Prefs = {
   theme: 'auto', pal: '', surface: 'frost', dense: false, mask: true, textSize: 100, highContrast: false, reduceMotion: false,
-  lang: 'en', sounds: true, sessionTimeoutMin: 480, autoAwayMin: 10, mute: { esc: false, cb: false, sys: false },
+  lang: 'en', sounds: true, ringtone: 'classic', sessionTimeoutMin: 480, autoAwayMin: 10, mute: { esc: false, cb: false, sys: false },
 }
 
 function load(): Prefs {
