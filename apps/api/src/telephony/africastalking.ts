@@ -1,7 +1,8 @@
 import { z } from 'zod'
+import type { LanguageCode } from '@beverly-call/shared'
 import type { Env } from '../config/env.js'
 import type { FetchLike } from '../beverly/beverly-auth.js'
-import { PROMPTS } from '../routing/ivr.js'
+import { PROMPTS, promptAudio, recordingFor, type PromptAudio } from '../routing/ivr.js'
 import { ProviderUnavailable, toE164, type CommunicationsProvider } from './provider.js'
 import { secretFrom, secretMatches, type CallAction, type CallEvent, type Carrier, type CarrierWebhooks, type SmsEvent } from './carrier.js'
 
@@ -49,31 +50,35 @@ const XML = '<?xml version="1.0" encoding="UTF-8"?>'
 const esc = (s: string) => s.replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[c]!)
 
 /** The CallAction as Africa's Talking voice XML. */
-export function renderAction(a: CallAction, username?: string): string {
+export function renderAction(a: CallAction, username?: string, audio?: PromptAudio): string {
+  const speak = (key: 'menu' | 'hold' | 'noAgent', language?: LanguageCode): string => {
+    const url = recordingFor(audio, key, language)
+    return url ? `<Play url="${esc(url)}"/>` : `<Say>${PROMPTS[key]}</Say>`
+  }
   switch (a.kind) {
     case 'language_menu':
-      return `${XML}<Response><GetDigits timeout="10" numDigits="1" callbackUrl="${esc(a.callbackUrl)}"><Say>${PROMPTS.menu}</Say></GetDigits><Say>${PROMPTS.noChoice}</Say></Response>`
+      return `${XML}<Response><GetDigits timeout="10" numDigits="1" callbackUrl="${esc(a.callbackUrl)}">${speak('menu')}</GetDigits><Say>${PROMPTS.noChoice}</Say></Response>`
     case 'dial_agent':
-      return `${XML}<Response><Say>${PROMPTS.hold}</Say><Dial phoneNumbers="${esc(username ? `${username}.${a.clientName}` : a.clientName)}" record="true"${a.callerId ? ` callerId="${esc(a.callerId)}"` : ''}/></Response>`
+      return `${XML}<Response>${speak('hold', a.language)}<Dial phoneNumbers="${esc(username ? `${username}.${a.clientName}` : a.clientName)}" record="true"${a.callerId ? ` callerId="${esc(a.callerId)}"` : ''}/></Response>`
     case 'dial_number':
       return `${XML}<Response><Dial phoneNumbers="${esc(a.number)}" record="true"${a.callerId ? ` callerId="${esc(a.callerId)}"` : ''}/></Response>`
     case 'reject':
       return `${XML}<Response><Reject/></Response>`
     case 'no_agent':
-      return `${XML}<Response><Say>${PROMPTS.noAgent}</Say><Reject/></Response>`
+      return `${XML}<Response>${speak('noAgent', a.language)}<Reject/></Response>`
     case 'nothing':
       return `${XML}<Response></Response>`
   }
 }
 
-export function africasTalkingWebhooks(secret: string | undefined, username?: string): CarrierWebhooks {
+export function africasTalkingWebhooks(secret: string | undefined, username?: string, audio?: PromptAudio): CarrierWebhooks {
   return {
     id: 'at',
     heartbeatName: 'africastalking',
     authorised: (req) => secretMatches(secretFrom(req), secret),
     parseCall: (body) => parseCallEvent(body, username),
     parseSms: parseSmsEvent,
-    reply: async (action) => ({ contentType: 'text/xml', body: renderAction(action, username) }),
+    reply: async (action) => ({ contentType: 'text/xml', body: renderAction(action, username, audio) }),
   }
 }
 
@@ -128,5 +133,5 @@ export function africasTalkingProvider(env: Env, f: FetchLike = fetch): Communic
 }
 
 export function africasTalking(env: Env, secret: string | undefined, f: FetchLike = fetch): Carrier {
-  return { provider: africasTalkingProvider(env, f), webhooks: africasTalkingWebhooks(secret, env.AT_USERNAME) }
+  return { provider: africasTalkingProvider(env, f), webhooks: africasTalkingWebhooks(secret, env.AT_USERNAME, promptAudio(env.PROMPT_AUDIO_URL, env.PROMPT_AUDIO_FILES)) }
 }

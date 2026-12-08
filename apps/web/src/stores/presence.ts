@@ -35,6 +35,19 @@ export const usePresence = defineStore('presence', () => {
   const locked = computed(() => status.value === 'busy' || status.value === 'acw')
   const unavailable = computed(() => choice.value !== 'available')
 
+  const langKey = (): string => `bc.languages.${useSession().user?.id ?? 'anon'}`
+  /** The languages I picked on this browser. The server row is removed at sign-out, so the choice is kept here too. */
+  function savedLanguages(): string[] | null {
+    try { const v = JSON.parse(localStorage.getItem(langKey()) ?? 'null') as unknown; return Array.isArray(v) && v.length ? v as string[] : null } catch { return null }
+  }
+  /** Which callers I can be given. At least one language stays selected. */
+  async function setLanguages(next: string[]): Promise<void> {
+    if (!next.length) return
+    languages.value = next
+    try { localStorage.setItem(langKey(), JSON.stringify(next)) } catch { /* storage blocked */ }
+    await beat()
+  }
+
   const storeKey = (): string => `bc.presence.${useSession().user?.id ?? 'anon'}`
   function remember(): void { try { sessionStorage.setItem(storeKey(), JSON.stringify({ choice: choice.value, since: since.value, reason: reason.value })) } catch { /* storage blocked */ } }
 
@@ -54,12 +67,14 @@ export const usePresence = defineStore('presence', () => {
   }
 
   async function restore(): Promise<void> {
+    const mine = savedLanguages()
+    languages.value = mine ?? ['en']
     try {
       const me = await api<{ status: PresenceStatus; languages: string[] } | undefined>('/presence/me')
       if (me) {
         status.value = me.status
         choice.value = me.status === 'break' || me.status === 'away' ? me.status : 'available'
-        languages.value = me.languages
+        if (!mine) languages.value = me.languages
         const saved = JSON.parse(sessionStorage.getItem(storeKey()) ?? 'null') as { choice: string; since: number; reason: '' | 'idle' } | null
         if (saved && saved.choice === choice.value) { since.value = saved.since; reason.value = saved.reason }
         else { since.value = Date.now(); reason.value = '' }
@@ -108,5 +123,5 @@ export const usePresence = defineStore('presence', () => {
     remember()
   }
 
-  return { choice, status, languages, since, reason, elapsedSeconds, locked, unavailable, start, stop, set, beat }
+  return { choice, status, languages, since, reason, elapsedSeconds, locked, unavailable, start, stop, set, setLanguages, beat }
 })

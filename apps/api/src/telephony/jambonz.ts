@@ -1,7 +1,8 @@
 import { z } from 'zod'
+import type { LanguageCode } from '@beverly-call/shared'
 import type { Env } from '../config/env.js'
 import type { FetchLike } from '../beverly/beverly-auth.js'
-import { PROMPTS } from '../routing/ivr.js'
+import { PROMPTS, promptAudio, recordingFor, type PromptAudio } from '../routing/ivr.js'
 import { ProviderUnavailable, toE164, type CommunicationsProvider } from './provider.js'
 import { secretFrom, secretMatches, type CallAction, type CallEvent, type Carrier, type CarrierWebhooks } from './carrier.js'
 
@@ -39,17 +40,22 @@ export function parseCallEvent(body: unknown): CallEvent | null {
 
 type Verb = Record<string, unknown>
 
-export function renderAction(a: CallAction, ev: CallEvent, agentDomain: string | undefined): Verb[] {
+export function renderAction(a: CallAction, ev: CallEvent, agentDomain: string | undefined, audio?: PromptAudio): Verb[] {
+  const speak = (key: 'hold' | 'noAgent', language?: LanguageCode): Verb => {
+    const url = recordingFor(audio, key, language)
+    return url ? { verb: 'play', url } : { verb: 'say', text: PROMPTS[key] }
+  }
+  const menu = recordingFor(audio, 'menu')
   switch (a.kind) {
     case 'language_menu':
       if (ev.gatherTimedOut) return [{ verb: 'say', text: PROMPTS.noChoice }, { verb: 'hangup' }]
       return [
-        { verb: 'gather', input: ['digits'], numDigits: 1, timeout: 10, actionHook: a.callbackUrl, say: { text: PROMPTS.menu } },
+        { verb: 'gather', input: ['digits'], numDigits: 1, timeout: 10, actionHook: a.callbackUrl, ...(menu ? { play: { url: menu } } : { say: { text: PROMPTS.menu } }) },
         { verb: 'say', text: PROMPTS.noChoice }, { verb: 'hangup' },
       ]
     case 'dial_agent':
       return [
-        { verb: 'say', text: PROMPTS.hold },
+        speak('hold', a.language),
         { verb: 'dial', answerOnBridge: true, ...(a.callerId ? { callerId: a.callerId } : {}), target: [{ type: 'user', name: agentDomain ? `${a.clientName}@${agentDomain}` : a.clientName }] },
       ]
     case 'dial_number':
@@ -57,7 +63,7 @@ export function renderAction(a: CallAction, ev: CallEvent, agentDomain: string |
     case 'reject':
       return [{ verb: 'hangup' }]
     case 'no_agent':
-      return [{ verb: 'say', text: PROMPTS.noAgent }, { verb: 'hangup' }]
+      return [speak('noAgent', a.language), { verb: 'hangup' }]
     case 'nothing':
       return []
   }
@@ -70,7 +76,7 @@ export function jambonzWebhooks(env: Env, secret: string | undefined): CarrierWe
     authorised: (req) => secretMatches(secretFrom(req), secret),
     parseCall: parseCallEvent,
     parseSms: () => null,
-    reply: async (action, ev) => ({ contentType: 'application/json', body: JSON.stringify(renderAction(action, ev, env.JAMBONZ_AGENT_DOMAIN)) }),
+    reply: async (action, ev) => ({ contentType: 'application/json', body: JSON.stringify(renderAction(action, ev, env.JAMBONZ_AGENT_DOMAIN, promptAudio(env.PROMPT_AUDIO_URL, env.PROMPT_AUDIO_FILES))) }),
   }
 }
 

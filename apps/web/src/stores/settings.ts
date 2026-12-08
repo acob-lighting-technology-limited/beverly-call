@@ -3,6 +3,7 @@ import { ref, watch } from 'vue'
 import type { InterfaceLocale } from '@beverly-call/shared'
 import { resolveLocale, setLocale, storedLocale } from '@/lib/locale'
 import type { ThemeMode } from '@/types'
+import { translatePage } from '@/lib/translate'
 import type { Ringtone } from '@/lib/ringtone'
 
 const KEY = 'bc.prefs'
@@ -58,6 +59,7 @@ export const useSettings = defineStore('settings', () => {
     r.style.setProperty('--tx', String(p.value.textSize / 100))
     r.lang = p.value.lang
     setLocale(p.value.lang)
+    translatePage(p.value.lang)
   }
   watch(p, () => {
     apply()

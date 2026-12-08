@@ -28,6 +28,8 @@ const envSchema = z.object({
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(1),
   /** Shared secret Africa's Talking sends on voice webhooks. Webhooks are refused when unset. */
   AT_WEBHOOK_SECRET: z.string().min(16).optional(),
+  PROMPT_AUDIO_URL: z.string().url().optional(),
+  PROMPT_AUDIO_FILES: z.string().optional(),
   /** Supabase Storage for recordings. Playback and purge are refused when unset. */
   RECORDINGS_STORAGE_URL: z.string().url().optional(),
   RECORDINGS_STORAGE_KEY: z.string().min(1).optional(),

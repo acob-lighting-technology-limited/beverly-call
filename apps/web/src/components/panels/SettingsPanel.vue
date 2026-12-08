@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import RingtonePicker from '@/components/panels/RingtonePicker.vue'
 import { computed, onMounted, ref, watch } from 'vue'
-import { INTERFACE_LOCALES } from '@beverly-call/shared'
+import { INTERFACE_LOCALES, LANGUAGE_NAMES } from '@beverly-call/shared'
+import { usePresence } from '@/stores/presence'
 import SidePanel from '@/components/SidePanel.vue'
 import { disablePush, enablePush, installState, promptInstall, pushStatus, type PushStatus } from '@/lib/pwa'
 import { useSession } from '@/stores/session'
@@ -13,6 +14,12 @@ const ui = useUi()
 const s = useSettings()
 const session = useSession()
 const toast = useToast()
+const presence = usePresence()
+function speak(code: string, on: boolean, box: HTMLInputElement): void {
+  const next = on ? [...presence.languages, code] : presence.languages.filter((l) => l !== code)
+  if (!next.length) { box.checked = true; toast.show('Keep at least one language'); return }
+  void presence.setLanguages(next)
+}
 const push = ref<PushStatus>('off')
 const pushNote = ref('')
 const busy = ref(false)
@@ -77,7 +84,13 @@ function setSounds(v: boolean): void { s.p.sounds = v; try { localStorage.setIte
 
     <h3>Language</h3>
     <select v-model="s.p.lang" aria-label="Language"><option v-for="l in INTERFACE_LOCALES" :key="l.code" :value="l.code">{{ l.nativeLabel }}{{ l.nativeLabel === l.label ? '' : ` (${l.label})` }}</option></select>
-    <p style="color: var(--mut); font-size: 12px; margin: 4px 0 0">Same languages as Beverly. Callers can still speak Pidgin: it is offered on the phone menu and used for routing.</p>
+    <p style="color: var(--mut); font-size: 12px; margin: 4px 0 0">The language of this app. Same choices as Beverly.</p>
+
+    <template v-if="session.role !== 'admin'">
+      <h3>Languages I speak on calls</h3>
+      <label v-for="(name, code) in LANGUAGE_NAMES" :key="code" class="sw"><span>{{ name }}</span><input type="checkbox" :checked="presence.languages.includes(code)" @change="speak(code, ($event.target as HTMLInputElement).checked, $event.target as HTMLInputElement)" /></label>
+      <p style="color: var(--mut); font-size: 12px; margin: 4px 0 0">Callers who pick one of these on the phone menu can be connected to you.</p>
+    </template>
 
     <h3>Privacy and security</h3>
     <label class="sw"><span>Mask phone numbers</span><input v-model="s.p.mask" type="checkbox" /></label>

@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto'
+import type { LanguageCode } from '@beverly-call/shared'
 import type { CommunicationsProvider } from './provider.js'
 
 /**
@@ -32,9 +33,9 @@ export interface SmsEvent { from: string; text: string }
 /** What the routing logic wants the carrier to do next. */
 export type CallAction =
   | { kind: 'language_menu'; callbackUrl: string }
-  | { kind: 'dial_agent'; clientName: string; callerId?: string }
+  | { kind: 'dial_agent'; clientName: string; callerId?: string; language?: LanguageCode }
   | { kind: 'dial_number'; number: string; callerId?: string }
-  | { kind: 'no_agent' }
+  | { kind: 'no_agent'; language?: LanguageCode }
   | { kind: 'reject' }
   | { kind: 'nothing' }
 

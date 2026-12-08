@@ -4,6 +4,8 @@
  *  - a small always-on-top window (desktop Chrome and Edge only) that the agent opens once.
  * Neither works if Beverly Call is closed: the phone itself lives in the open page.
  */
+import { currentLanguage, tr, translatePage } from './translate'
+
 export const CALL_TAG = 'incoming-call'
 
 export interface FloatPhone { state: string; ringing: string | null; connected: boolean; answer(): void; hangup(): void }
@@ -19,9 +21,9 @@ export const askToNotify = async (): Promise<NotificationPermission | 'unsupport
 export async function showRinging(from: string, deviceSound = false): Promise<void> {
   if (notifyPermission() !== 'granted' || !('serviceWorker' in navigator) || (!deviceSound && document.visibilityState === 'visible' && document.hasFocus())) return
   const reg = await navigator.serviceWorker.getRegistration('/')
-  await reg?.showNotification('Incoming call', {
+  await reg?.showNotification(tr('Incoming call'), {
     body: from, tag: CALL_TAG, renotify: true, requireInteraction: true, silent: !deviceSound, icon: '/icons/icon-192.png', badge: '/icons/badge-96.png',
-    data: { link: '/call', call: true }, actions: [{ action: 'answer', title: 'Answer' }, { action: 'decline', title: 'Decline' }],
+    data: { link: '/call', call: true }, actions: [{ action: 'answer', title: tr('Answer') }, { action: 'decline', title: tr('Decline') }],
   } as NotificationOptions)
 }
 
@@ -65,5 +67,6 @@ export async function openFloat(phone: FloatPhone): Promise<void> {
     end.textContent = phone.ringing ? 'Decline' : 'Hang up'
   }
   redraw()
+  translatePage(currentLanguage(), d.body)
   w.addEventListener('pagehide', () => { redraw = null })
 }

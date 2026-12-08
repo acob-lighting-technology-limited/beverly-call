@@ -46,14 +46,14 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
          values ('CB-' || upper(substr(replace(gen_random_uuid()::text,'-',''),1,8)), $1, $2, $3, 'No agent available')`, [call.id, ev.callerNumber, language])
       await pool.query(`update call_centre.calls set disposition = 'no_agent', ended_at = now() where id = $1`, [call.id])
       await notify(pool, send, { category: 'cb', tone: 'ye', title: 'Callback created: no agent was free', body: ev.callerNumber, link: '/cb' })
-      return { kind: 'no_agent' }
+      return { kind: 'no_agent', language }
     }
     // Claim the agent atomically: only succeeds if they are still available.
     const claim = await pool.query(`update call_centre.agent_presence set status = 'busy' where agent_crm_id = $1 and status = 'available'`, [agent.agentId])
     if (!claim.rowCount) return route(ev, { ...call, agent_crm_id: null })
     await pool.query('update call_centre.calls set agent_crm_id = $2, answered_at = now() where id = $1', [call.id, agent.agentId])
     await notify(pool, send, { userId: agent.agentId, category: 'sys', tone: 'ok', title: CALL_ALERT.incoming, body: ev.callerNumber, link: '/call', urgent: true })
-    return { kind: 'dial_agent', clientName: agent.clientName, callerId: env.AT_VIRTUAL_NUMBER }
+    return { kind: 'dial_agent', clientName: agent.clientName, callerId: env.AT_VIRTUAL_NUMBER, language }
   }
 
   /**
