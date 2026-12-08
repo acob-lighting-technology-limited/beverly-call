@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify'
 import { assignLanguagesSchema, setPresenceSchema, type LanguageCode, type PresenceRow, type PresenceStatus } from '@beverly-call/shared'
 import type { AppDeps } from '../app.js'
-import { requireRole } from '../auth/guards.js'
+import { requireCallTaker, requireRole } from '../auth/guards.js'
 import { auditAs } from '../audit/audit-request.js'
 import { PRESENCE_TTL_MS } from '../routing/pick-agent.js'
 
@@ -17,7 +17,7 @@ export const clientNameFor = (agentId: string): string => `cc${agentId.replace(/
 
 /** Agent availability. The browser heartbeats this every ~30 s; a row not seen for 90 s counts as offline. */
 export const presenceRoutes = ({ pool }: AppDeps): FastifyPluginAsync => async (app) => {
-  const agent = requireRole('agent', 'supervisor')
+  const agent = requireCallTaker(pool)
   // Everyone signed in can set their own availability; only agents and supervisors take calls.
   const everyone = requireRole('agent', 'supervisor', 'admin')
 
@@ -48,7 +48,7 @@ export const presenceRoutes = ({ pool }: AppDeps): FastifyPluginAsync => async (
     if (!body.success) return reply.code(400).send({ error: 'Invalid presence' })
     const me = req.session!.user
     // Every role is written explicitly, so a person whose Beverly role changed does not keep a stale marker.
-    const adminSkills = me.role === 'admin' ? [ADMIN_SKILL] : me.role === 'supervisor' ? ['vending', SUPERVISOR_SKILL] : ['vending']
+    const adminSkills = me.role === 'admin' ? (body.data.takeCalls ? ['vending', ADMIN_SKILL] : [ADMIN_SKILL]) : me.role === 'supervisor' ? ['vending', SUPERVISOR_SKILL] : ['vending']
     const assigned = (await assignments())[me.id]
     const languages = assigned ?? body.data.languages
     const r = await pool.query<{ status: PresenceStatus }>(

@@ -1,7 +1,8 @@
 import type { FastifyPluginAsync } from 'fastify'
 import { CALL_ALERT, outagesSchema, transferSchema, noteSchema, wrapUpSchema, languageSchema, type ActiveCall, type CallNote, type PlacedCall } from '@beverly-call/shared'
 import type { AppDeps } from '../app.js'
-import { requireRole } from '../auth/guards.js'
+import { requireCallTaker } from '../auth/guards.js'
+import { contactNames } from './contact-routes.js'
 import { auditAs } from '../audit/audit-request.js'
 import { BeverlyError, phoneTail } from '../beverly/beverly-api.js'
 import { beverlyData } from '../beverly/beverly-data.js'
@@ -18,7 +19,7 @@ interface CallRow { id: string; caller_number: string; started_at: Date; languag
 
 /** Live call state, notes, transfer, wrap-up and the browser softphone token. Only the call's own agent may act on it. */
 export const callRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): FastifyPluginAsync => async (app) => {
-  const agent = requireRole('agent', 'supervisor')
+  const agent = requireCallTaker(pool)
   const carrier = provider ?? createCarrier(env, fetchImpl).provider
   const send = push === undefined ? webPushSender(env) : push
 
@@ -68,7 +69,7 @@ export const callRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): F
     const outages = outagesSchema.safeParse(s.rows[0]?.value)
     const hit = outages.success && area ? outages.data.find((o) => area.toLowerCase().includes(o.area.toLowerCase())) : undefined
     return {
-      id: call.id, name: call.customer_name ?? call.caller_number, number: call.caller_number, startedAt: call.started_at.toISOString(),
+      id: call.id, name: call.customer_name ?? (await contactNames(pool, [call.caller_number])).get(phoneTail(call.caller_number)) ?? call.caller_number, number: call.caller_number, startedAt: call.started_at.toISOString(),
       language: languageSchema.catch('en').parse(call.language), customer, openTickets: Number(tickets.rows[0]?.n ?? 0),
       outage: hit ? `${hit.message} until ${hit.until}` : null, direction: call.direction ?? 'inbound',
     }

@@ -18,6 +18,8 @@ export const setPresenceSchema = z.object({
   status: selfPresenceStatusSchema,
   languages: z.array(languageSchema).min(1).max(5).default(['en']),
   clientName: z.string().min(1).max(64).optional(),
+  /** Admins only: whether to be rung like an agent. */
+  takeCalls: z.boolean().optional(),
 })
 /** An admin sets an agent's call languages; null hands the choice back to the agent. */
 export const assignLanguagesSchema = z.object({ languages: z.array(languageSchema).min(1).max(5).nullable() })
@@ -317,3 +319,11 @@ export type CallLogDetail = CallLogRow & {
   notes: { author: string; body: string; at: string }[]
   history: CallLogRow[]
 }
+
+/* ---- Contact book and dialling ---- */
+export const contactSchema = z.object({
+  name: z.string().trim().min(1).max(80), phone: z.string().trim().min(7).max(20),
+  organisation: z.string().trim().max(80).optional(), note: z.string().trim().max(500).optional(),
+})
+export const dialSchema = z.object({ phone: z.string().trim().min(7).max(20) })
+export type Contact = { id: string; name: string; phone: string; organisation: string | null; note: string | null; updatedAt: string }

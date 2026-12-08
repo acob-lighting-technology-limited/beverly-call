@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useSession } from '@/stores/session'
-import { DEFAULT_SCREEN, canOpen } from '@/lib/roles'
+import { DEFAULT_SCREEN } from '@/lib/roles'
 import { screenTitle } from '@/lib/i18n'
 import { useSettings } from '@/stores/settings'
 import { navMemory } from '@/lib/morph'
@@ -15,6 +15,7 @@ export const router = createRouter({
     { path: '/login', name: 'login', component: () => import('../views/LoginView.vue'), meta: { public: true } },
     screen('call', () => import('../views/CallView.vue')),
     screen('log', () => import('../views/CallLogView.vue')),
+    screen('contacts', () => import('../views/ContactsView.vue')),
     screen('cb', () => import('../views/CallbacksView.vue')),
     screen('tix', () => import('../views/TicketsView.vue')),
     screen('cases', () => import('../views/CasesView.vue')),
@@ -33,7 +34,7 @@ router.beforeEach(async (to) => {
   if (to.meta.public) return s.user ? { path: `/${DEFAULT_SCREEN[s.user.role]}` } : true
   if (!s.user || !s.role) return { name: 'login' }
   const id = to.meta.screen as ScreenId | undefined
-  if (id && !canOpen(s.role, id)) return { path: `/${DEFAULT_SCREEN[s.role]}` }
+  if (id && !s.screens.includes(id)) return { path: `/${DEFAULT_SCREEN[s.role]}` }
   return true
 })
 

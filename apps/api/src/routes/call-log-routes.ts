@@ -5,6 +5,7 @@ import { requireRole } from '../auth/guards.js'
 import { BeverlyError, phoneTail } from '../beverly/beverly-api.js'
 import { beverlyData } from '../beverly/beverly-data.js'
 import { staffNames } from '../beverly/staff-directory.js'
+import { contactNames } from './contact-routes.js'
 
 interface Row {
   id: string; started_at: Date; ended_at: Date | null; direction: 'inbound' | 'outbound'; caller_number: string; language: string
@@ -60,7 +61,8 @@ export const callLogRoutes = ({ env, pool, fetchImpl }: AppDeps): FastifyPluginA
          and ($4 = '' or c.customer_name ilike '%' || $4 || '%' or ($5 <> '' and c.caller_number like '%' || $5 || '%'))
        order by c.started_at desc limit 500`, [lead, me.id, days, q, digits])
     const names = await staffNames(env, req.session!.beverlyToken, fetchImpl, pool)
-    return r.rows.map((x) => toRow(x, names, lead))
+    const saved = await contactNames(pool, r.rows.map((x) => x.caller_number))
+    return r.rows.map((x) => toRow({ ...x, customer_name: x.customer_name ?? saved.get(phoneTail(x.caller_number)) ?? null }, names, lead))
   })
 
   app.get<{ Params: { id: string } }>('/calls/log/:id', { preHandler: staff }, async (req, reply): Promise<CallLogDetail | void> => {
@@ -83,7 +85,7 @@ export const callLogRoutes = ({ env, pool, fetchImpl }: AppDeps): FastifyPluginA
       } catch (e) { if (!(e instanceof BeverlyError)) throw e }
     }
     return {
-      ...toRow(x, names, lead), customer, wrapNotes: x.notes, rating: x.rating,
+      ...toRow({ ...x, customer_name: x.customer_name ?? (await contactNames(pool, [x.caller_number])).get(phoneTail(x.caller_number)) ?? null }, names, lead), customer, wrapNotes: x.notes, rating: x.rating,
       notes: notes.rows.map((n) => ({ author: n.author_name, body: n.body, at: n.created_at.toISOString() })),
       history: history.rows.map((h) => toRow(h, names, lead)),
     }

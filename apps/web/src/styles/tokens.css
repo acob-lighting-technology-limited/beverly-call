@@ -24,3 +24,12 @@
 :root[data-pal]{--yel:oklch(var(--al) var(--ac) var(--hue));--g1:var(--p-50);--g2:var(--p-100);--g3:var(--p-200);--dark:var(--p-950);--line:var(--p-200);--t1:oklch(48% calc(.14*var(--k)) var(--hue));--t2:oklch(45% calc(.09*var(--k)) calc(var(--hue) + 25));--t3:var(--p-950);--t4:var(--yel)}
 :root[data-pal][data-theme=dark]{--g1:oklch(21% calc(.02*var(--k)) var(--hue));--g2:oklch(24% calc(.035*var(--k)) var(--hue));--g3:oklch(31% calc(.06*var(--k)) var(--hue));--line:oklch(37% calc(.035*var(--k)) var(--hue));--card:oklch(26% calc(.025*var(--k)) var(--hue))}
 }
+
+/* PUE green: the Beverly PUE portal's "White and green": a flat white ground in light, black in dark. Last, so it wins over the generated palettes. */
+:root[data-pal=pue]{--yel:#138A2F;--on-accent:#FFFFFF;--page:#FFFFFF;--g1:#FFFFFF;--g2:#F3FAF4;--g3:#DFF2E4;--card:#F3FAF4;--panel:#F3FAF4;--frost:rgba(255,255,255,.94);--fb:#D9EBDC;--line:#D9EBDC;--ink:#0F1A12;--mut:#4C5A50;--dark:#0E2B10;--dk2:#1B3A22;--ye:#DFF2E4;--yet:#0F6B24;--t1:#0F7A29;--t2:#0D6E22;--t3:#0E2B10;--t4:#7DFC9A;--orb1:transparent;--orb2:transparent;--orb3:transparent;--orb4:transparent}
+:root[data-pal=pue][data-theme=dark]{--yel:#3BBC4A;--on-accent:#03140A;--page:#000000;--g1:#000000;--g2:#000000;--g3:#0A140D;--card:#0E1A12;--panel:#0A140D;--frost:rgba(10,20,13,.94);--fb:#1F3A28;--line:#1C3524;--ink:#EEF8F0;--mut:#A9BCAE;--dark:#0A1710;--dk2:#14291B;--ye:#10261A;--yet:#7DFC9A;--t1:#1F8F37;--t2:#14692A;--orb1:transparent;--orb2:transparent;--orb3:transparent;--orb4:transparent}
+:root[data-pal=pue] .view{background:none}
+:root[data-pal=pue] .t4,:root[data-pal=pue] .ctl button[aria-pressed=true]{color:#0E2B10}
+:root[data-pal=pue] body,:root[data-pal=pue] body::before{background:var(--page)}
+:root[data-pal=pue] .app{background:var(--page)}
+:root[data-pal=pue][data-theme=dark] .subnav a.on{background:var(--yel);color:var(--on-accent)}

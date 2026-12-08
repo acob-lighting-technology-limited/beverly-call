@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify'
 import { createCallbackSchema, rescheduleSchema, type CallbackFull } from '@beverly-call/shared'
 import type { AppDeps } from '../app.js'
-import { requireRole } from '../auth/guards.js'
+import { requireCallTaker, requireRole } from '../auth/guards.js'
 import { auditAs } from '../audit/audit-request.js'
 import { ProviderUnavailable } from '../telephony/provider.js'
 import { createCarrier } from '../telephony/index.js'
@@ -22,7 +22,7 @@ const COLS = 'callback_ref, phone_number, language, scheduled_for, reason, attem
 
 /** Callback queue: list, create, reschedule, dial (carrier call to the customer) and complete. */
 export const callbackRoutes = ({ env, pool, fetchImpl, provider }: AppDeps): FastifyPluginAsync => async (app) => {
-  const staff = requireRole('agent', 'supervisor')
+  const staff = requireCallTaker(pool)
   const carrier = provider ?? createCarrier(env, fetchImpl).provider
 
   // Admins may read the queue (the admin console shows it); they cannot change it.

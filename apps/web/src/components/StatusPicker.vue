@@ -23,7 +23,7 @@ const hint = computed(() => {
   const t = hms(presence.elapsedSeconds)
   if (presence.choice === 'break') return `On break for ${t}. You will not receive calls.`
   if (presence.choice === 'away') return presence.reason === 'idle' ? `Set to Away after being idle, ${t} ago. Pick Available when you are back.` : `Away for ${t}. You will not receive calls.`
-  return isAdmin.value ? 'Visible to supervisors. Admins do not take calls.' : 'You will receive calls.'
+  return isAdmin.value && !session.adminTakesCalls ? 'Visible to supervisors. Switch on Take calls to be rung.' : 'You will receive calls.'
 })
 </script>
 
@@ -35,6 +35,7 @@ const hint = computed(() => {
         <span class="stp-label">{{ o.label }}</span>
       </button>
     </div>
+    <label v-if="isAdmin" class="sw"><span>Take calls</span><input type="checkbox" :checked="session.adminTakesCalls" :disabled="presence.locked" @change="session.setTakeCalls(($event.target as HTMLInputElement).checked)" /></label>
     <p class="stp-hint" role="status" aria-live="polite">{{ hint }}</p>
   </div>
 </template>

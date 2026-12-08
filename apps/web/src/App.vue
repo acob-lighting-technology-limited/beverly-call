@@ -49,16 +49,18 @@ const initials = computed(() => (session.user?.name ?? '').split(/\s+/).map((w) 
 const STATUS_LABEL: Record<PresenceStatus, string> = { available: 'Available', busy: 'On a call', acw: 'Wrap-up', break: 'Break', away: 'Away' }
 /** Under my name: my status, with a running timer while I am not available. */
 const statusLine = computed(() => `${STATUS_LABEL[presence.status]}${presence.unavailable && !presence.locked ? ` ${hms(presence.elapsedSeconds)}` : ''}`)
-const takesCalls = computed(() => session.role === 'agent' || session.role === 'supervisor')
+const takesCalls = computed(() => session.takesCalls)
 
 /* ---- Real session lifecycle: presence heartbeat and inbox polling only while signed in ---- */
 watch(() => session.user?.id, (id) => {
   if (id) { inbox.start(session.user?.role); void presence.start() } else { inbox.stop(); presence.stop() }
 }, { immediate: true })
-/* Agents and supervisors take calls in the browser. */
-watch(() => (session.user && session.user.role !== 'admin' ? session.user.id : null), (id) => {
+/* Agents, supervisors and admins who switched it on take calls in the browser. */
+watch(() => (session.takesCalls ? session.user!.id : null), async (id) => {
   softphone.stop()
-  if (id) softphone.start()
+  if (!id) { if (session.user?.role === 'admin') void presence.beat(); return }   // tell the server at once when an admin switches off
+  await presence.beat()      // the server must know an admin is taking calls before it hands out a phone token
+  softphone.start()
 }, { immediate: true })
 
 watch(() => softphone.ringing, (from) => {

@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import type { Role, SessionUser } from '@/types'
+import type { Role, ScreenId, SessionUser } from '@/types'
 import { ROLE_SCREENS } from '@/lib/roles'
 import { photoSrc } from '@/lib/photo'
 import { releasePush } from '@/lib/pwa'
@@ -23,7 +23,19 @@ export const useSession = defineStore('session', () => {
   const viewAs = ref<Role | null>(null)
   const loaded = ref(false)
   const role = computed<Role | null>(() => viewAs.value ?? user.value?.role ?? null)
-  const screens = computed(() => (role.value ? ROLE_SCREENS[role.value] : []))
+  /** An admin's own choice to be rung like an agent. Kept in this browser and sent with every heartbeat. */
+  const adminTakesCalls = ref(false)
+  const takeKey = (): string => `bc.takecalls.${user.value?.id ?? 'anon'}`
+  function setTakeCalls(on: boolean): void {
+    adminTakesCalls.value = on
+    try { localStorage.setItem(takeKey(), on ? '1' : '0') } catch { /* storage blocked */ }
+  }
+  const takesCalls = computed(() => !!user.value && (user.value.role !== 'admin' || adminTakesCalls.value))
+  const screens = computed<ScreenId[]>(() => {
+    if (!role.value) return []
+    const own = ROLE_SCREENS[role.value]
+    return role.value === 'admin' && adminTakesCalls.value ? ['call', 'cb', ...own] : own
+  })
   /** The signed-in person's Beverly photo (shared with the wallet and CRM), or empty. */
   const photo = computed(() => (user.value ? photoSrc(user.value.id, user.value.photoVersion) : ''))
   const setPhotoVersion = (v: string | null): void => { if (user.value) user.value = { ...user.value, photoVersion: v } }
@@ -33,6 +45,7 @@ export const useSession = defineStore('session', () => {
       const r = await fetch('/api/session', { credentials: 'same-origin' })
       user.value = r.ok ? ((await r.json()) as SessionUser) : null
     } catch { user.value = null }
+    try { adminTakesCalls.value = localStorage.getItem(takeKey()) === '1' } catch { adminTakesCalls.value = false }
     loaded.value = true
   }
   async function login(email: string, password: string) {
@@ -50,5 +63,5 @@ export const useSession = defineStore('session', () => {
     user.value = null; viewAs.value = null
   }
   const setViewAs = (r: Role | null) => { if (user.value?.role === 'admin') viewAs.value = r === 'admin' ? null : r }
-  return { user, role, viewAs, screens, loaded, photo, setPhotoVersion, load, login, logout, setViewAs }
+  return { user, role, viewAs, screens, takesCalls, adminTakesCalls, setTakeCalls, loaded, photo, setPhotoVersion, load, login, logout, setViewAs }
 })

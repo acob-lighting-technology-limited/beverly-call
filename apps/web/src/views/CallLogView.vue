@@ -5,6 +5,7 @@ import { useRouter } from 'vue-router'
 import { LANGUAGE_NAMES, type CallLogDetail, type CallLogRow } from '@beverly-call/shared'
 import Icon from '@/components/Icon.vue'
 import Modal from '@/components/Modal.vue'
+import ContactModal from '@/components/ContactModal.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import KpiTile from '@/components/KpiTile.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -43,6 +44,8 @@ const FILTERS = [{ id: 'all', label: 'All' }, { id: 'missed', label: 'Missed' },
 
 const open = ref<CallLogDetail | null>(null)
 const audio = ref('')
+const saving = ref<{ phone: string; name: string } | null>(null)
+function saveContact(c: CallLogDetail): void { saving.value = { phone: c.number, name: c.customerName ?? '' }; open.value = null }
 async function view(id: string): Promise<void> {
   audio.value = ''
   try { open.value = await api<CallLogDetail>(`/calls/log/${id}`) } catch { toast.show('Could not open this call') }
@@ -125,10 +128,12 @@ function exportCsv(): void {
       </template>
       <template #footer>
         <button v-if="open?.customer" @click="openCustomer(open.customer.id)">Open customer</button>
-        <button v-if="open && session.role !== 'admin'" @click="callBack(open)">Call back</button>
+        <button v-if="open" @click="saveContact(open)">Save contact</button>
+        <button v-if="open && session.takesCalls" @click="callBack(open)">Call back</button>
         <button class="y" @click="open = null">Close</button>
       </template>
     </Modal>
+    <ContactModal :open="!!saving" :phone="saving?.phone" :name="saving?.name" @close="saving = null" @saved="log.reload()" />
   </section>
 </template>
 

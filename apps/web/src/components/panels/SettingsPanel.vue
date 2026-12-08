@@ -24,7 +24,7 @@ const push = ref<PushStatus>('off')
 const pushNote = ref('')
 const busy = ref(false)
 
-const PALETTES = [{ id: '', n: 'Sunny', c: '#FCD95C' }, { id: 'brand', n: 'Brand', c: '#3BBC4A' }, { id: 'emerald', n: 'Emerald', c: '#00CA91' }, { id: 'lime', n: 'Lime', c: '#B3E635' }, { id: 'forest', n: 'Forest', c: '#4AA969' }]
+const PALETTES = [{ id: '', n: 'Sunny', c: '#FCD95C' }, { id: 'brand', n: 'Brand', c: '#3BBC4A' }, { id: 'pue', n: 'PUE green', c: '#138A2F' }, { id: 'emerald', n: 'Emerald', c: '#00CA91' }, { id: 'lime', n: 'Lime', c: '#B3E635' }, { id: 'forest', n: 'Forest', c: '#4AA969' }]
 const SOUND_KEY = 'bc.sounds'
 
 const refreshPush = async (): Promise<void> => { push.value = await pushStatus(session.user?.id) }

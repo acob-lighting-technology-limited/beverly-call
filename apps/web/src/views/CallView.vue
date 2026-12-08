@@ -7,6 +7,7 @@ import Icon from '@/components/Icon.vue'
 import Modal from '@/components/Modal.vue'
 import CallDesk from '@/components/CallDesk.vue'
 import BindNumberModal from '@/components/BindNumberModal.vue'
+import ContactModal from '@/components/ContactModal.vue'
 import { api } from '@/lib/api'
 import { clock, shortDate } from '@/lib/format'
 import { maskPhone } from '@/lib/mask'
@@ -28,6 +29,7 @@ const phone = useSoftphone()
 const call = ref<ActiveCall | null>(null)
 const loading = ref(true)
 const bindOpen = ref(false)
+const saveOpen = ref(false)
 const secs = ref(0)
 const held = ref(false)
 const muted = ref(false)
@@ -149,6 +151,7 @@ const onTouchEnd = (e: TouchEvent) => { if (touchY - e.changedTouches[0]!.client
             <button v-if="call.customer" class="chipb" @click="openChip('meter')"><Icon name="bolt" />{{ call.customer.meter }}</button>
             <button v-if="call.customer" class="chipb" @click="openChip('wallet')"><Icon name="wallet" />{{ call.customer.balance === null ? 'Bill account' : `NGN ${call.customer.balance.toLocaleString('en-US')}` }}</button>
             <button v-if="!call.customer" class="chipb w" @click="bindOpen = true"><Icon name="users" />Unknown caller: bind number</button>
+            <button v-if="!call.customer" class="chipb" @click="saveOpen = true"><Icon name="user" />Save contact</button>
             <button v-if="call.openTickets" class="chipb w" @click="openChip('ticket')"><Icon name="flag" />{{ call.openTickets === 1 ? 'Open ticket' : `${call.openTickets} open tickets` }}</button>
             <button v-if="call.outage" class="chipb" @click="openChip('outage')"><Icon name="alert" />{{ call.outage }}</button>
           </div>
@@ -209,6 +212,7 @@ const onTouchEnd = (e: TouchEvent) => { if (touchY - e.changedTouches[0]!.client
       <label class="fl">Notes<textarea v-model="notes" rows="3" placeholder="What happened?" maxlength="2000"></textarea></label>
       <template #footer><button @click="wrapOpen = false">Cancel</button><button class="y" @click="saveWrap">Save</button></template>
     </Modal>
+    <ContactModal :open="saveOpen" :phone="call?.number" :name="call && call.name !== call.number ? call.name : ''" @close="saveOpen = false" @saved="load" />
     <BindNumberModal :open="bindOpen" :phone="call?.number" :call-id="call?.id" @close="bindOpen = false" />
   </section>
 </template>

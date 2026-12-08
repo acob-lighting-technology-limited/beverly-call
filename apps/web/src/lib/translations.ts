@@ -439,6 +439,17 @@ Customer rating|Ìdíyelé oníbàárà|Kimar abokin ciniki|Akara onye ahịa
 Cost|Iye owó|Farashi|Ọnụ ego
 Recording|Ìgbàsílẹ̀|Naɗi|Ndekọ olu
 Play|Mú ṣiṣẹ́|Kunna|Kpọọ
+Contacts|Àwọn olùbásọ̀rọ̀|Lambobin waya|Kọntaktị
+Save contact|Fi olùbásọ̀rọ̀ pamọ́|Ajiye lamba|Chekwaa kọntaktị
+Contact saved|A ti fi pamọ́|An ajiye|Echekwala
+Add contact|Fi olùbásọ̀rọ̀ kun|Ƙara lamba|Tinye kọntaktị
+Name|Orúkọ|Suna|Aha
+Organisation|Ilé iṣẹ́|Kamfani|Nzukọ
+Take calls|Gba ìpè|Ɗauki kira|Nara oku
+Type a number to call|Tẹ nọ́mbà láti pè|Rubuta lambar kira|Dee nọmba ị ga-akpọ
+Search by name, organisation or number|Wá nípa orúkọ, ilé iṣẹ́ tàbí nọ́mbà|Bincika da suna, kamfani ko lamba|Chọọ site na aha, nzukọ ma ọ bụ nọmba
+No contacts yet|Kò sí olùbásọ̀rọ̀ síbẹ̀|Babu lambobi tukuna|Enwebeghị kọntaktị
+Visible to supervisors. Switch on Take calls to be rung.|Àwọn alábòójútó lè rí ọ. Tan Gba ìpè láti gba ìpè.|Masu kula suna gani. Kunna Ɗauki kira don a kira ka.|Ndị nlekọta na-ahụ gị. Gbanye Nara oku ka akpọọ gị.
 Save|Fi pamọ́|Ajiye|Chekwaa
 Open cases|Àwọn ọ̀ràn tó ṣí|Matsalolin da ke buɗe|Okwu mepere emepe
 Customer|Oníbàárà|Abokin ciniki|Onye ahịa

@@ -21,8 +21,8 @@ export function recordingFor(audio: PromptAudio | undefined, key: 'menu' | 'hold
 
 /** What callers hear, once, for every carrier. Adapters only decide how it is encoded. */
 export const PROMPTS = {
-  menu: 'Welcome to Beverly. This call is recorded. For English press 1. Hausa, 2. Yoruba, 3. Igbo, 4. Pidgin, 5.',
+  menu: 'Thank you for calling A C O B Lighting. This call is recorded. For English press 1. Hausa, 2. Yoruba, 3. Igbo, 4. Pidgin, 5.',
   noChoice: 'We did not get your choice. Goodbye.',
   hold: 'Please hold while we connect you.',
-  noAgent: 'All of our agents are busy. We have saved your number and will call you back shortly. Thank you for calling Beverly.',
+  noAgent: 'All of our agents are busy. We have saved your number and will call you back shortly. Thank you for calling A C O B Lighting.',
 } as const
