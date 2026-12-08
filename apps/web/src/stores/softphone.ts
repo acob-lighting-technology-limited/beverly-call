@@ -1,0 +1,98 @@
+import { defineStore } from 'pinia'
+import { computed, ref } from 'vue'
+import { api } from '@/lib/api'
+
+/** `+234…` form the carrier dials: 0803… and 234803… both become +234803…. */
+export function toDialable(n: string): string {
+  const d = n.replace(/[^\d+]/g, '')
+  if (d.startsWith('+')) return d
+  if (d.startsWith('234')) return `+${d}`
+  if (d.startsWith('0')) return `+234${d.slice(1)}`
+  return `+${d}`
+}
+
+const RETRY_MS = [2_000, 10_000, 30_000, 60_000]
+/** The SDK can fail without raising any event (it throws inside its own close handler), so silence counts as failure. */
+const READY_TIMEOUT_MS = 15_000
+
+/**
+ * The agent's phone in the browser (Africa's Talking WebRTC client). It lives in a store, not a screen, so a call rings
+ * wherever the agent is. Audio is handled by the carrier's SDK; this tracks what is happening and passes controls on.
+ */
+export const useSoftphone = defineStore('softphone', () => {
+  const state = ref<'off' | 'connecting' | 'ready' | 'unavailable'>('off')
+  /** Who is ringing, until answered or ended. */
+  const ringing = ref<string | null>(null)
+  const dialling = ref(false)
+  const connected = ref(false)
+  /** Goes up each time a call that had audio, or that we placed, ends. The call screen watches it to open wrap-up. */
+  const ended = ref(0)
+  const busy = computed(() => !!ringing.value || dialling.value || connected.value)
+
+  let client: AtClient | null = null
+  let wanted = false
+  let attempts = 0
+  let retry: ReturnType<typeof setTimeout> | undefined
+  let generation = 0
+  let watchdog: ReturnType<typeof setTimeout> | undefined
+
+  function reset(): void { ringing.value = null; dialling.value = false; connected.value = false }
+
+  function drop(): void {
+    generation++
+    clearTimeout(retry)
+    clearTimeout(watchdog)
+    try { client?.destroy?.() } catch { /* already closed */ }
+    client = null
+    reset()
+  }
+
+  /** The token expires and the socket can close: ask for a new token and start again, backing off. */
+  function reconnect(): void {
+    drop()
+    if (!wanted) return
+    state.value = 'unavailable'
+    retry = setTimeout(() => void connect(), RETRY_MS[Math.min(attempts++, RETRY_MS.length - 1)])
+  }
+
+  async function connect(): Promise<void> {
+    const mine = ++generation
+    if (!attempts) state.value = 'connecting' // while retrying it stays 'unavailable', so the warning does not flicker
+    try {
+      const { token } = await api<{ token: string }>('/softphone/token')
+      const sdk = await import('africastalking-client')
+      if (mine !== generation || !wanted) return
+      const c = new (sdk.default ?? sdk).Client(token)
+      client = c
+      watchdog = setTimeout(() => { if (mine === generation) reconnect() }, READY_TIMEOUT_MS)
+      const on = (name: string, fn: (p?: { from?: string }) => void) => c.on(name, (p) => { if (mine === generation) fn(p) }, false)
+      on('ready', () => { clearTimeout(watchdog); attempts = 0; state.value = 'ready' })
+      on('notready', reconnect)
+      on('offline', reconnect)
+      on('closed', reconnect)
+      on('incomingcall', (p) => { ringing.value = p?.from ?? 'Unknown caller' })
+      on('calling', () => { dialling.value = true })
+      on('callaccepted', () => { ringing.value = null; dialling.value = false; connected.value = true })
+      on('hangup', () => { const had = connected.value || dialling.value; reset(); if (had) ended.value++ })
+    } catch {
+      if (mine === generation) reconnect()
+    }
+  }
+
+  function start(): void { if (wanted) return; wanted = true; attempts = 0; void connect() }
+  function stop(): void { wanted = false; drop(); state.value = 'off' }
+
+  const call = (number: string): boolean => {
+    if (!client || state.value !== 'ready' || busy.value) return false
+    dialling.value = true
+    client.call(toDialable(number))
+    return true
+  }
+  const answer = (): void => client?.answer()
+  const hangup = (): void => { if (busy.value) client?.hangup() }
+  const setMuted = (v: boolean): void => { if (connected.value) { if (v) client?.mute(); else client?.unmute() } }
+  const setHeld = (v: boolean): void => { if (connected.value) { if (v) client?.hold(); else client?.unhold() } }
+  const dtmf = (k: string): void => { if (connected.value) client?.dtmf(k) }
+
+  return { state, ringing, dialling, connected, ended, busy, start, stop, call, answer, hangup, setMuted, setHeld, dtmf }
+})

@@ -3,6 +3,8 @@ import { CALL_ALERT } from '@beverly-call/shared'
 import type { AppDeps } from '../app.js'
 import { parseRating, type CallAction, type CallEvent } from '../telephony/carrier.js'
 import { createCarrier, webhookSecret } from '../telephony/index.js'
+import { toE164 } from '../telephony/provider.js'
+import { phoneTail } from '../beverly/beverly-api.js'
 import { LANGUAGE_DIGITS } from '../routing/ivr.js'
 import { pickAgent, type Candidate } from '../routing/pick-agent.js'
 import { agentsOnShift } from '../shifts/store.js'
@@ -54,6 +56,25 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     return { kind: 'dial_agent', clientName: agent.clientName, callerId: env.AT_VIRTUAL_NUMBER }
   }
 
+  /**
+   * A call placed from an agent's browser softphone. The carrier only connects it to the customer of that agent's open
+   * outgoing call, so a softphone token cannot be used to ring any other number on our bill.
+   */
+  async function softphoneCall(ev: CallEvent): Promise<CallAction> {
+    if (!ev.active) {
+      // The call stays open for wrap-up; only the carrier's cost is recorded here.
+      await pool.query('update call_centre.calls set cost_ngn = coalesce($2, cost_ngn) where at_session_id = $1', [ev.sessionId, ev.costNgn ?? null])
+      return NOTHING
+    }
+    const r = await pool.query<{ id: string; caller_number: string }>(
+      `select c.id, c.caller_number from call_centre.calls c join call_centre.agent_presence p on p.agent_crm_id = c.agent_crm_id
+       where p.client_name = $1 and c.direction = 'outbound' and c.ended_at is null order by c.started_at desc limit 1`, [ev.fromClient])
+    const call = r.rows[0]
+    if (!call || !ev.dialledNumber || phoneTail(ev.dialledNumber) !== phoneTail(call.caller_number)) return { kind: 'reject' }
+    await pool.query('update call_centre.calls set at_session_id = $2 where id = $1', [call.id, ev.sessionId])
+    return { kind: 'dial_number', number: toE164(call.caller_number), callerId: env.AT_VIRTUAL_NUMBER }
+  }
+
   app.post(`${base}/voice`, { config: { rateLimit: { max: 300, timeWindow: '1 minute' } } }, async (req, reply) => {
     if (!wh.authorised(req)) return reply.code(401).send({ error: 'Unauthorised' })
     const ev = wh.parseCall(req.body)
@@ -61,6 +82,9 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     const answer = async (a: CallAction) => { const r = await wh.reply(a, ev); return reply.type(r.contentType).send(r.body) }
     await pool.query(`insert into call_centre.webhook_heartbeat (provider, last_seen) values ($1, now())
                       on conflict (provider) do update set last_seen = now()`, [wh.heartbeatName])
+
+    // Recordings of softphone calls are saved below like any other; routing is not.
+    if (ev.fromClient && (ev.active || !ev.recordingUrl)) return answer(await softphoneCall(ev))
 
     await pool.query(
       `insert into call_centre.calls (at_session_id, direction, caller_number, queue) values ($1,$2,$3,'ivr') on conflict (at_session_id) do nothing`,
@@ -71,9 +95,9 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
 
     if (ev.active) return answer(await route(ev, call))
 
-    // Call finished.
-    await pool.query('update call_centre.calls set ended_at = coalesce(ended_at, now()), cost_ngn = coalesce($2, cost_ngn) where id = $1', [call.id, ev.costNgn ?? null])
-    if (call.agent_crm_id) await pool.query(`update call_centre.agent_presence set status = 'acw' where agent_crm_id = $1 and status = 'busy'`, [call.agent_crm_id])
+    // Call finished. A softphone call keeps ended_at empty until the agent wraps it up.
+    await pool.query('update call_centre.calls set ended_at = case when $3::boolean then ended_at else coalesce(ended_at, now()) end, cost_ngn = coalesce($2, cost_ngn) where id = $1', [call.id, ev.costNgn ?? null, Boolean(ev.fromClient)])
+    if (!ev.fromClient && call.agent_crm_id) await pool.query(`update call_centre.agent_presence set status = 'acw' where agent_crm_id = $1 and status = 'busy'`, [call.agent_crm_id])
     if (ev.recordingUrl) {
       await pool.query(
         `insert into call_centre.recordings (call_id, storage_key, storage_bucket, duration_seconds, expires_at, source_url)

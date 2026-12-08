@@ -16,6 +16,8 @@ import { useInbox } from '@/stores/inbox'
 import StatusPicker from '@/components/StatusPicker.vue'
 import PresenceBar from '@/components/PresenceBar.vue'
 import { usePresence } from '@/stores/presence'
+import { useSoftphone } from '@/stores/softphone'
+import RingingBanner from '@/components/RingingBanner.vue'
 import { useToast } from '@/stores/toast'
 import { useUi } from '@/stores/ui'
 import { DEFAULT_SCREEN, GROUPS } from '@/lib/roles'
@@ -30,6 +32,7 @@ const session = useSession()
 const settings = useSettings()
 const inbox = useInbox()
 const presence = usePresence()
+const softphone = useSoftphone()
 const toast = useToast()
 const ui = useUi()
 
@@ -49,6 +52,11 @@ const takesCalls = computed(() => session.role === 'agent' || session.role === '
 /* ---- Real session lifecycle: presence heartbeat and inbox polling only while signed in ---- */
 watch(() => session.user?.id, (id) => {
   if (id) { inbox.start(session.user?.role); void presence.start() } else { inbox.stop(); presence.stop() }
+}, { immediate: true })
+/* Agents and supervisors take calls in the browser. */
+watch(() => (session.user && session.user.role !== 'admin' ? session.user.id : null), (id) => {
+  softphone.stop()
+  if (id) softphone.start()
 }, { immediate: true })
 
 /* ---- Call pill: shown on every screen except the call screen while a call is live ---- */
@@ -171,6 +179,7 @@ const toggleMenu = () => ui.toggle('menu')
 
   <PresenceBar v-if="showShell && !inCall && ui.panel !== 'menu' && ui.panel !== 'notifications'" />
   <SearchPanel /><SettingsPanel /><InboxPanels />
+  <RingingBanner />
   <div class="tt" :class="{ on: !!toast.message }" role="status">{{ toast.message }}</div>
 
   <SessionLock v-if="locked" @continue="unlock" @sign-out="signOut" />

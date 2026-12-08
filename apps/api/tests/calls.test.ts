@@ -27,7 +27,7 @@ describe('IVR and routing', () => {
     expect(menu.body).toContain('callbackUrl="https://api.call.test/api/webhooks/at/voice?secret=webhook-secret-1234"')
 
     const routed = await hook(h, VOICE, ev({ dtmfDigits: '2' }))   // 2 = Hausa
-    expect(routed.body).toContain(`<Dial phoneNumbers="cc.${A1}"`)
+    expect(routed.body).toContain(`<Dial phoneNumbers="cc${A1.replace(/-/g, '')}"`)
     const call = (await h.pool.query<{ language: string; agent_crm_id: string; queue: string }>('select language, agent_crm_id, queue from call_centre.calls')).rows[0]!
     expect(call).toMatchObject({ language: 'ha', agent_crm_id: A1, queue: 'general' })
     // the agent is now busy and was told about the call
@@ -153,7 +153,7 @@ describe('the call desk', () => {
 
   it('issues a softphone token for the agent and 503s when the carrier is down', async () => {
     const a = await h.as('agent1@x.test')
-    expect((await h.get('/api/softphone/token', a)).json).toEqual({ token: 'tok', clientName: `cc.${A1}` })
+    expect((await h.get('/api/softphone/token', a)).json).toEqual({ token: 'tok', clientName: `cc${A1.replace(/-/g, '')}` })
   })
 })
 

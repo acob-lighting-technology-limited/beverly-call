@@ -52,6 +52,10 @@ export function renderAction(a: CallAction, ev: CallEvent, agentDomain: string |
         { verb: 'say', text: PROMPTS.hold },
         { verb: 'dial', answerOnBridge: true, ...(a.callerId ? { callerId: a.callerId } : {}), target: [{ type: 'user', name: agentDomain ? `${a.clientName}@${agentDomain}` : a.clientName }] },
       ]
+    case 'dial_number':
+      return [{ verb: 'dial', answerOnBridge: true, ...(a.callerId ? { callerId: a.callerId } : {}), target: [{ type: 'phone', number: a.number }] }]
+    case 'reject':
+      return [{ verb: 'hangup' }]
     case 'no_agent':
       return [{ verb: 'say', text: PROMPTS.noAgent }, { verb: 'hangup' }]
     case 'nothing':

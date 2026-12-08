@@ -9,8 +9,10 @@ import { secretFrom, secretMatches, type CallAction, type CallEvent, type Carrie
 const rawEvent = z.object({
   sessionId: z.string().min(1),
   isActive: z.enum(['0', '1']),
-  direction: z.enum(['inbound', 'outbound']).default('inbound'),
-  callerNumber: z.string().min(3).max(32),
+  direction: z.preprocess((v) => (typeof v === 'string' ? v.toLowerCase() : v), z.enum(['inbound', 'outbound']).default('inbound')),
+  // A browser softphone appears here as <username>.<clientName>, longer than a phone number.
+  callerNumber: z.string().min(3).max(80),
+  clientDialedNumber: z.string().max(80).optional(),
   durationInSeconds: z.coerce.number().int().min(0).default(0),
   recordingUrl: z.string().url().optional(),
   dtmfDigits: z.string().max(8).optional(),
@@ -24,11 +26,14 @@ export function parseAmount(raw?: string): number | undefined {
   return m ? Number(m[1]) : undefined
 }
 
-export function parseCallEvent(body: unknown): CallEvent | null {
+export function parseCallEvent(body: unknown, username?: string): CallEvent | null {
   const p = rawEvent.safeParse(body)
   if (!p.success) return null
   const e = p.data
+  const prefix = username ? `${username}.` : null
+  const fromClient = prefix && e.callerNumber.startsWith(prefix) ? e.callerNumber.slice(prefix.length) : undefined
   return {
+    ...(fromClient ? { fromClient, dialledNumber: e.clientDialedNumber } : {}),
     sessionId: e.sessionId, active: e.isActive === '1', direction: e.direction, callerNumber: e.callerNumber,
     durationSeconds: e.durationInSeconds, recordingUrl: e.recordingUrl, dtmfDigits: e.dtmfDigits, costNgn: parseAmount(e.amount),
   }
@@ -44,12 +49,16 @@ const XML = '<?xml version="1.0" encoding="UTF-8"?>'
 const esc = (s: string) => s.replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[c]!)
 
 /** The CallAction as Africa's Talking voice XML. */
-export function renderAction(a: CallAction): string {
+export function renderAction(a: CallAction, username?: string): string {
   switch (a.kind) {
     case 'language_menu':
       return `${XML}<Response><GetDigits timeout="10" numDigits="1" callbackUrl="${esc(a.callbackUrl)}"><Say>${PROMPTS.menu}</Say></GetDigits><Say>${PROMPTS.noChoice}</Say></Response>`
     case 'dial_agent':
-      return `${XML}<Response><Say>${PROMPTS.hold}</Say><Dial phoneNumbers="${esc(a.clientName)}" record="true"${a.callerId ? ` callerId="${esc(a.callerId)}"` : ''}/></Response>`
+      return `${XML}<Response><Say>${PROMPTS.hold}</Say><Dial phoneNumbers="${esc(username ? `${username}.${a.clientName}` : a.clientName)}" record="true"${a.callerId ? ` callerId="${esc(a.callerId)}"` : ''}/></Response>`
+    case 'dial_number':
+      return `${XML}<Response><Dial phoneNumbers="${esc(a.number)}" record="true"${a.callerId ? ` callerId="${esc(a.callerId)}"` : ''}/></Response>`
+    case 'reject':
+      return `${XML}<Response><Reject/></Response>`
     case 'no_agent':
       return `${XML}<Response><Say>${PROMPTS.noAgent}</Say><Reject/></Response>`
     case 'nothing':
@@ -57,14 +66,14 @@ export function renderAction(a: CallAction): string {
   }
 }
 
-export function africasTalkingWebhooks(secret: string | undefined): CarrierWebhooks {
+export function africasTalkingWebhooks(secret: string | undefined, username?: string): CarrierWebhooks {
   return {
     id: 'at',
     heartbeatName: 'africastalking',
     authorised: (req) => secretMatches(secretFrom(req), secret),
-    parseCall: parseCallEvent,
+    parseCall: (body) => parseCallEvent(body, username),
     parseSms: parseSmsEvent,
-    reply: async (action) => ({ contentType: 'text/xml', body: renderAction(action) }),
+    reply: async (action) => ({ contentType: 'text/xml', body: renderAction(action, username) }),
   }
 }
 
@@ -108,7 +117,7 @@ export function africasTalkingProvider(env: Env, f: FetchLike = fetch): Communic
       const c = need()
       const r = await f('https://webrtc.africastalking.com/capability-token/request', {
         method: 'POST', headers: { apiKey: c.key, 'content-type': 'application/json' },
-        body: JSON.stringify({ username: c.user, clientName, phoneNumber: env.AT_VIRTUAL_NUMBER, incoming: true, outgoing: true, lifeTimeSec: String(ttlSeconds) }),
+        body: JSON.stringify({ username: c.user, clientName, phoneNumber: env.AT_VIRTUAL_NUMBER, incoming: true, outgoing: true, expire: `${ttlSeconds}s` }),
       })
       if (!r.ok) throw new ProviderUnavailable(`Token request failed (${r.status})`)
       const body = (await r.json()) as { token?: string; clientName?: string }
@@ -119,5 +128,5 @@ export function africasTalkingProvider(env: Env, f: FetchLike = fetch): Communic
 }
 
 export function africasTalking(env: Env, secret: string | undefined, f: FetchLike = fetch): Carrier {
-  return { provider: africasTalkingProvider(env, f), webhooks: africasTalkingWebhooks(secret) }
+  return { provider: africasTalkingProvider(env, f), webhooks: africasTalkingWebhooks(secret, env.AT_USERNAME) }
 }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { humanStatus, purchaseTone } from '@/lib/status'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import type { ActiveCall, CustomerDetail, WalletInfo } from '@beverly-call/shared'
 import Icon from '@/components/Icon.vue'
@@ -15,12 +15,14 @@ import { useSettings } from '@/stores/settings'
 import { useToast } from '@/stores/toast'
 import { useUi } from '@/stores/ui'
 import { usePresence } from '@/stores/presence'
+import { useSoftphone } from '@/stores/softphone'
 
 const router = useRouter()
 const settings = useSettings()
 const toast = useToast()
 const ui = useUi()
 const presence = usePresence()
+const phone = useSoftphone()
 
 const call = ref<ActiveCall | null>(null)
 const loading = ref(true)
@@ -34,13 +36,22 @@ const colleagues = ref<{ agentId: string; name: string; languages: string[] }[]>
 const wrapOpen = ref(false)
 const outcome = ref('Resolved on the call')
 const notes = ref('')
+/** This call had audio in the browser, so it stays on screen until wrapped up even after the carrier reports it over. */
+const talked = ref(phone.connected)
+watch(() => phone.connected, (on) => { if (on) talked.value = true; else { muted.value = false; held.value = false } })
+watch(muted, (v) => phone.setMuted(v))
+watch(held, (v) => phone.setHeld(v))
+watch(() => phone.ended, () => { if (call.value) { popup.value = null; wrapOpen.value = true } })
+function dial(): void { if (call.value && !phone.call(call.value.number)) toast.show('The browser phone is not ready') }
+function endCall(): void { phone.hangup(); wrapOpen.value = true }
 let tick = 0
 let poll = 0
 
 async function load(): Promise<void> {
   try {
     const c = await api<ActiveCall | null>('/calls/active')
-    if (c && c.id !== call.value?.id) { held.value = false; muted.value = false }
+    if (!c && call.value && talked.value) return
+    if (c && c.id !== call.value?.id) { held.value = false; muted.value = false; talked.value = phone.connected }
     call.value = c
     if (c) secs.value = Math.max(0, Math.floor((Date.now() - Date.parse(c.startedAt)) / 1000))
   } finally { loading.value = false }
@@ -81,17 +92,17 @@ async function togglePopup(p: 'keypad' | 'transfer'): Promise<void> {
   if (popup.value === 'transfer') { try { colleagues.value = await api('/presence/available') } catch { colleagues.value = [] } }
   if (popup.value === 'keypad') dialled.value = ''
 }
-function press(k: string): void { dialled.value += k; playDtmf(k, settings.p.sounds) }
+function press(k: string): void { dialled.value += k; playDtmf(k, settings.p.sounds); phone.dtmf(k) }
 async function transfer(agentId: string, name: string, warm: boolean): Promise<void> {
   if (!call.value) return
-  try { await api(`/calls/${call.value.id}/transfer`, { method: 'POST', body: JSON.stringify({ toAgentId: agentId, warm }) }); toast.show(warm ? `Warm transfer to ${name}` : `Transferred to ${name}`); popup.value = null; await load() }
+  try { await api(`/calls/${call.value.id}/transfer`, { method: 'POST', body: JSON.stringify({ toAgentId: agentId, warm }) }); toast.show(warm ? `Warm transfer to ${name}` : `Transferred to ${name}`); popup.value = null; talked.value = false; call.value = null; await load() }
   catch { toast.show(`${name} is no longer available`); popup.value = null }
 }
 async function saveWrap(): Promise<void> {
   if (!call.value) return
   try {
     await api(`/calls/${call.value.id}/wrap-up`, { method: 'POST', body: JSON.stringify({ outcome: outcome.value, notes: notes.value }) })
-    toast.show('Wrap-up saved'); wrapOpen.value = false; notes.value = ''; detail.value = null; wallet.value = null
+    toast.show('Wrap-up saved'); wrapOpen.value = false; talked.value = false; call.value = null; notes.value = ''; detail.value = null; wallet.value = null
     await presence.set('available'); await load()
   } catch { toast.show('Could not save the wrap-up') }
 }
@@ -112,7 +123,7 @@ const onTouchEnd = (e: TouchEvent) => { if (touchY - e.changedTouches[0]!.client
 <template>
   <section id="call" :class="{ hold: held }">
     <div class="cf" @touchstart.passive="onTouchStart" @touchend="onTouchEnd">
-      <div class="ct"><span v-if="call?.direction === 'outbound'" class="rec rec-off" title="You are calling from your own phone. The carrier does not record this call.">Outgoing</span><span v-else class="rec">REC</span></div>
+      <div class="ct"><span v-if="call?.direction === 'outbound' && !talked" class="rec rec-off" title="Not recorded unless you call from this browser.">Outgoing</span><span v-else class="rec">REC</span></div>
       <div v-if="loading" class="mid"><div class="sub">Checking for your active call…</div></div>
       <div v-else-if="!call" class="mid"><div class="nm">No active call</div><div class="sub">{{ presence.status === 'available' ? 'You are available. Calls will appear here.' : 'Set yourself to Available to receive calls.' }}</div></div>
       <template v-else>
@@ -121,6 +132,9 @@ const onTouchEnd = (e: TouchEvent) => { if (touchY - e.changedTouches[0]!.client
           <div class="nm">{{ call.name }}</div><div class="sub">{{ number }}</div>
           <div class="tm">{{ clock(secs) }}</div>
           <div v-if="held" id="hd2">On hold</div>
+          <button v-if="call.direction === 'outbound' && phone.state === 'ready' && !phone.busy && !talked" class="chipb" @click="dial"><Icon name="phone" />Call from this browser</button>
+          <div v-else-if="phone.dialling" class="sub">Calling…</div>
+          <div v-else-if="phone.state === 'unavailable'" class="sub" role="status">Browser phone not connected. Reconnecting…</div>
           <div v-hover-scroll class="ctx" role="group" aria-label="Caller context">
             <button v-if="call.customer" class="chipb" @click="openChip('meter')"><Icon name="bolt" />{{ call.customer.meter }}</button>
             <button v-if="call.customer" class="chipb" @click="openChip('wallet')"><Icon name="wallet" />{{ call.customer.balance === null ? 'Bill account' : `NGN ${call.customer.balance.toLocaleString('en-US')}` }}</button>
@@ -147,7 +161,7 @@ const onTouchEnd = (e: TouchEvent) => { if (touchY - e.changedTouches[0]!.client
           <button aria-label="Mute" title="Mute (M)" :aria-pressed="muted" @click="muted = !muted"><Icon name="mic" /></button>
           <button aria-label="Keypad" title="Keypad (K)" :aria-pressed="popup === 'keypad'" @click="togglePopup('keypad')"><Icon name="keys" /></button>
           <button aria-label="Transfer" title="Transfer (T)" :aria-pressed="popup === 'transfer'" @click="togglePopup('transfer')"><Icon name="fwd" /></button>
-          <button class="end" aria-label="End call" title="End call" @click="wrapOpen = true"><Icon name="phone" style="transform: rotate(135deg)" /></button>
+          <button class="end" aria-label="End call" title="End call" @click="endCall"><Icon name="phone" style="transform: rotate(135deg)" /></button>
         </div>
       </template>
     </div>

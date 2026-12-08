@@ -344,3 +344,9 @@ Rules: many numbers per customer, meter or account (labelled owner, spouse, tena
 - *Policy* (`shift_policy`): when enforcement is on, call routing offers calls only to agents on shift now, with a grace window either side. Off by default.
 
 `shifts/engine.ts` is a pure module (week of cycle, shift for a day, overnight tails, grace) with unit tests; `shifts/store.ts` loads the data. The weekly roster (`GET /api/shifts/roster`) is for supervisors and admins; agents read their own (`GET /api/shifts/me`), shown as "My shifts" on their profile.
+
+## Browser softphone
+
+Agents and supervisors talk in the browser through Africa's Talking's WebRTC SDK (`apps/web/src/stores/softphone.ts`). The API mints a one-hour token (`GET /api/softphone/token`) for a client name it derives from the staff ID; a name sent by the browser is ignored. Inbound calls are dialled to `<AT_USERNAME>.<clientName>`. For outgoing calls the agent opens the call from a customer profile and presses "Call from this browser"; the voice webhook connects it only if the number matches that agent's open outgoing call, so a token cannot be used to ring other numbers. `vercel.json` allows the carrier's WebSocket and ringtone host.
+
+Not verified against a live call: the `<username>.<clientName>` address, the `clientDialedNumber` field on outgoing calls and the token's `expire` field (the official docs could not be fetched). Not built: moving the audio on a transfer (only the call record moves) and supervisor listen, whisper and barge.

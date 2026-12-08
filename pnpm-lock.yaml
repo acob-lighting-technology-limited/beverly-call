@@ -75,6 +75,9 @@ importers:
       '@beverly-call/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      africastalking-client:
+        specifier: 1.0.8
+        version: 1.0.8
       pinia:
         specifier: ^3.0.3
         version: 3.0.4(typescript@5.7.3)(vue@3.5.45(typescript@5.7.3))
@@ -741,6 +744,9 @@ packages:
   abstract-logging@2.0.1:
     resolution: {integrity: sha512-2BjRTZxTPvheOvGbBslFSYOUkr+SjPtOnrLP33f+VIWLzezQpZcqVg7ja3L4dBXmzzgwT+a029jRx5PCi3JuiA==}
 
+  africastalking-client@1.0.8:
+    resolution: {integrity: sha512-FnJlvGypADAT/s6Nx5YbcIl/hjZMfi3SyPr2OHnHNl2nIogkfDjq0PXEBnLf0zjZ/iZKpwNmCwC37GJcBAEEOw==}
+
   agent-base@9.0.0:
     resolution: {integrity: sha512-TQf59BsZnytt8GdJKLPfUZ54g/iaUL2OWDSFCCvMOhsHduDQxO8xC4PNeyIkVcA5KwL2phPSv0douC0fgWzmnA==}
     engines: {node: '>= 20'}
@@ -1142,6 +1148,9 @@ packages:
   safer-buffer@2.1.2:
     resolution: {integrity: sha512-YZo3K82SD7Riyi0E1EQPojLz7kpepnSQI9IyPbHHg1XXXevb5dJI7tpyN2ADxGcQbHG7vcyRHk0cbwqcQriUtg==}
 
+  sdp@3.2.3:
+    resolution: {integrity: sha512-UYuY3JFaVa7Zc+rxxi8iblwD7mdloGxCzMEQIJPcCLiHKjjqMqLsruMkI+emgnYARkfHk4o7seEETABc4bwokg==}
+
   secure-json-parse@4.1.1:
     resolution: {integrity: sha512-lnd81MQEZKjhW/Gd2TQqdd4XP6QYNdDW/EP+I7nTrFHP9y2LmaGPIHk9xsnzcOiEr1c39c/e84xFgGviQKBTRw==}
 
@@ -1329,6 +1338,10 @@ packages:
     resolution: {integrity: sha512-iKzGK/q3k+kjoPK+fkbs8ymYvEqu5RJNAypEskW+UAYsC44upqb0f+T8QSYW4naowl9bzjlHRe8CI0NFCBzZeQ==}
     engines: {node: '>= 16'}
     hasBin: true
+
+  webrtc-adapter@9.0.1:
+    resolution: {integrity: sha512-1AQO+d4ElfVSXyzNVTOewgGT/tAomwwztX/6e3totvyyzXPvXIIuUUjAmyZGbKBKbZOXauuJooZm3g6IuFuiNQ==}
+    engines: {node: '>=6.0.0', npm: '>=3.10.0'}
 
   why-is-node-running@2.3.0:
     resolution: {integrity: sha512-hUrmaWBdVDcxvYqnyh09zunKzROWjbZTiNy8dBEjkS7ehEDQibXJ7XvlmtbwuTclUiIyN+CyXQD4Vmko8fNm8w==}
@@ -1837,6 +1850,10 @@ snapshots:
 
   abstract-logging@2.0.1: {}
 
+  africastalking-client@1.0.8:
+    dependencies:
+      webrtc-adapter: 9.0.1
+
   agent-base@9.0.0: {}
 
   ajv-formats@3.0.1(ajv@8.20.0):
@@ -2267,6 +2284,8 @@ snapshots:
 
   safer-buffer@2.1.2: {}
 
+  sdp@3.2.3: {}
+
   secure-json-parse@4.1.1: {}
 
   semver@7.8.6: {}
@@ -2512,6 +2531,10 @@ snapshots:
     transitivePeerDependencies:
       - kerberos
       - supports-color
+
+  webrtc-adapter@9.0.1:
+    dependencies:
+      sdp: 3.2.3
 
   why-is-node-running@2.3.0:
     dependencies:

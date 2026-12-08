@@ -21,6 +21,9 @@ export interface CallEvent {
   costNgn?: number
   /** The caller was asked to press a digit and the carrier reports silence. Lets a carrier that re-posts on timeout end the call instead of looping the menu. */
   gatherTimedOut?: boolean
+  /** Set when the call was placed by one of our browser softphones: its client name, and the number it asked for. */
+  fromClient?: string
+  dialledNumber?: string
 }
 
 /** An incoming text message. */
@@ -30,7 +33,9 @@ export interface SmsEvent { from: string; text: string }
 export type CallAction =
   | { kind: 'language_menu'; callbackUrl: string }
   | { kind: 'dial_agent'; clientName: string; callerId?: string }
+  | { kind: 'dial_number'; number: string; callerId?: string }
   | { kind: 'no_agent' }
+  | { kind: 'reject' }
   | { kind: 'nothing' }
 
 /** The HTTP answer for the carrier. */

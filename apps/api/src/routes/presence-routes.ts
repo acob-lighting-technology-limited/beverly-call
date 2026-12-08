@@ -11,8 +11,8 @@ export const ADMIN_SKILL = 'role:admin'
 /** Marks a supervisor's presence row (they still take calls, so they keep 'vending'). Lets the case desk tell leads from agents when Beverly's staff directory is not readable. */
 export const SUPERVISOR_SKILL = 'role:supervisor'
 
-/** Safe carrier client name for the agent's browser softphone (letters, digits, dot, dash, underscore). */
-export const clientNameFor = (agentId: string): string => `cc.${agentId.replace(/[^\w.-]/g, '').slice(0, 48)}`
+/** Carrier client name for the agent's browser softphone. Letters and digits only: the carrier addresses it as <username>.<clientName>. */
+export const clientNameFor = (agentId: string): string => `cc${agentId.replace(/[^A-Za-z0-9]/g, '').slice(0, 32)}`
 
 /** Agent availability. The browser heartbeats this every ~30 s; a row not seen for 90 s counts as offline. */
 export const presenceRoutes = ({ pool }: AppDeps): FastifyPluginAsync => async (app) => {
@@ -36,7 +36,7 @@ export const presenceRoutes = ({ pool }: AppDeps): FastifyPluginAsync => async (
          -- an agent on a live call stays busy until wrap-up, whatever the browser reports
          status = case when call_centre.agent_presence.status in ('busy','acw') and excluded.status = 'available' then call_centre.agent_presence.status else excluded.status end
        returning status`,
-      [me.id, me.name, body.data.clientName ?? clientNameFor(me.id), body.data.status, body.data.languages, adminSkills])
+      [me.id, me.name, clientNameFor(me.id), body.data.status, body.data.languages, adminSkills])
     // The browser learns the status that actually applies (a person on a live call stays busy) without a second request.
     return reply.header('x-presence-status', r.rows[0]?.status ?? body.data.status).code(204).send()
   })
