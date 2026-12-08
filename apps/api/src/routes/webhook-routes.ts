@@ -29,6 +29,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
   const base = `/webhooks/${wh.id}`
   const menuUrl = () => `${env.API_PUBLIC_URL ?? ''}/api${base}/voice?secret=${encodeURIComponent(webhookSecret(env) ?? '')}`
 
+  const audioUrl = (file: string): string | undefined => (env.API_PUBLIC_URL ? `${env.API_PUBLIC_URL.replace(/\/$/, '')}/audio/${file}` : undefined)
   type Lang = 'en' | 'ha' | 'yo' | 'ig' | 'pcm'
   const url = (extra: string) => `${menuUrl()}&${extra}`
 
@@ -163,7 +164,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     const missedUrl = wh.canHold ? url(`missed=${encodeURIComponent(agent.agentId)}&tried=${encodeURIComponent([...tried, agent.agentId].join(','))}`) : undefined
     return { kind: 'dial_agent', clientName: agent.clientName, callerId: env.AT_VIRTUAL_NUMBER, language, missedUrl,
       // Without this the caller hears nothing while the agent's phone rings, and takes it that someone is there.
-      ringbackUrl: env.API_PUBLIC_URL ? `${env.API_PUBLIC_URL.replace(/\/$/, '')}/audio/ringback.wav` : undefined }
+      ringbackUrl: audioUrl('ringback.wav') }
   }
 
   /** The carrier has ended a browser call: keep the cost and how long they talked, and note the end for the agent's screen. */
@@ -249,7 +250,10 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
       // The carrier asking again about a call already refused must not start the menu.
       if (call.turned_away) return answer({ kind: 'reject' })
       const refused = created.rowCount ? await turnAway(ev, call) : null
-      return answer(refused ?? await route(ev, call, Number(q.nokey) || 0))
+      if (refused) return answer(refused)
+      const chose = call.queue === 'ivr' && Boolean(LANGUAGE_DIGITS[ev.dtmfDigits?.replace(/\D/g, '').charAt(0) ?? ''])
+      const next = await route(ev, call, Number(q.nokey) || 0)
+      return answer(chose && next.kind !== 'nothing' ? { ...next, chimeUrl: audioUrl('chosen.wav') } : next)
     }
 
     if (ev.fromClient) await lineClosed(ev)

@@ -35,6 +35,9 @@ export function readReply(raw: string): PhoneReply | null {
 let listener: (r: PhoneReply) => void = () => {}
 let installed = false
 
+/** Where a call got to, for when the service never replies: was it sent, and was the connection still open. */
+export const line = { callSent: false, socket: null as WebSocket | null }
+
 /** Call before the library connects. */
 export function tapPhoneService(onReply: (r: PhoneReply) => void): void {
   listener = onReply
@@ -45,7 +48,13 @@ export function tapPhoneService(onReply: (r: PhoneReply) => void): void {
     constructor(url: string | URL, protocols?: string | string[]) {
       super(url, protocols)
       if (!String(url).includes('africastalking.com')) return
+      line.socket = this
       this.addEventListener('message', (m) => { const r = typeof m.data === 'string' ? readReply(m.data) : null; if (r) listener(r) })
+    }
+    override send(data: Parameters<WebSocket['send']>[0]): void {
+      // Only the name of the request is looked at.
+      if (this === line.socket && typeof data === 'string' && data.includes('"request":"call"')) line.callSent = true
+      super.send(data)
     }
   }
 }

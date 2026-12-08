@@ -59,6 +59,11 @@ const esc = (s: string) => s.replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&g
 
 /** The CallAction as Africa's Talking voice XML. */
 export function renderAction(a: CallAction, username?: string, audio?: PromptAudio): string {
+  const body = render(a, username, audio)
+  return a.chimeUrl ? body.replace('<Response>', () => `<Response><Play url="${esc(a.chimeUrl!)}"/>`) : body
+}
+
+function render(a: CallAction, username?: string, audio?: PromptAudio): string {
   const speak = (key: 'menu' | 'hold' | 'noAgent' | 'voicemail' | 'thanks', language?: LanguageCode): string => {
     const url = recordingFor(audio, key, language)
     return url ? `<Play url="${esc(url)}"/>` : `<Say>${PROMPTS[key]}</Say>`
@@ -71,7 +76,8 @@ export function renderAction(a: CallAction, username?: string, audio?: PromptAud
     case 'language_menu':
       return `${XML}<Response><GetDigits timeout="8" numDigits="1" callbackUrl="${esc(a.callbackUrl)}">${speak('menu')}</GetDigits>${a.fallbackUrl ? `<Redirect>${esc(a.fallbackUrl)}</Redirect>` : `<Say>${PROMPTS.noChoice}</Say>`}</Response>`
     case 'dial_agent':
-      return `${XML}<Response>${speak('hold', a.language)}<Dial phoneNumbers="${esc(username ? `${username}.${a.clientName}` : a.clientName)}" record="true"${a.callerId ? ` callerId="${esc(a.callerId)}"` : ''}${ringback(a.language, a.ringbackUrl)}/>${a.missedUrl ? `<Redirect>${esc(a.missedUrl)}</Redirect>` : ''}</Response>`
+      // After a key press the tone is the answer: ring the agent at once, with no more talking.
+      return `${XML}<Response>${a.chimeUrl ? '' : speak('hold', a.language)}<Dial phoneNumbers="${esc(username ? `${username}.${a.clientName}` : a.clientName)}" record="true"${a.callerId ? ` callerId="${esc(a.callerId)}"` : ''}${ringback(a.language, a.ringbackUrl)}/>${a.missedUrl ? `<Redirect>${esc(a.missedUrl)}</Redirect>` : ''}</Response>`
     case 'queue': {
       const music = recordingFor(audio, 'queue', a.language)
       return `${XML}<Response>${speak('hold', a.language)}<Enqueue name="${esc(a.name)}" maxQueueTime="120"${music ? ` holdMusic="${esc(music)}"` : ''}/><Redirect>${esc(a.timeoutUrl)}</Redirect></Response>`

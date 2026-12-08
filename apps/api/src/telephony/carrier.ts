@@ -39,7 +39,10 @@ export interface CallEvent {
 export interface SmsEvent { from: string; text: string }
 
 /** What the routing logic wants the carrier to do next. */
-export type CallAction =
+export type CallAction = {
+  /** Played first, to tell the caller their key press was heard. */
+  chimeUrl?: string
+} & (
   | { kind: 'language_menu'; callbackUrl: string; fallbackUrl?: string }
   | { kind: 'dial_agent'; clientName: string; callerId?: string; language?: LanguageCode; missedUrl?: string; ringbackUrl?: string }
   | { kind: 'queue'; name: string; language?: LanguageCode; timeoutUrl: string }
@@ -50,6 +53,7 @@ export type CallAction =
   | { kind: 'no_agent'; language?: LanguageCode }
   | { kind: 'reject' }
   | { kind: 'nothing' }
+)
 
 /** The HTTP answer for the carrier. */
 export interface WebhookReply { contentType: string; body: string }

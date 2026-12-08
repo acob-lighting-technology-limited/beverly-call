@@ -29,6 +29,9 @@ describe('IVR and routing', () => {
     const routed = await hook(h, VOICE, ev({ dtmfDigits: '2' }))   // 2 = Hausa
     expect(routed.body).toContain(`<Dial phoneNumbers="cc${A1.replace(/-/g, '')}"`)
     expect(routed.body).toContain('ringbackTone="https://api.call.test/audio/ringback.wav"')
+    // a tone says the key was heard, then the agent is rung with no further talking
+    expect(routed.body).toContain('<Response><Play url="https://api.call.test/audio/chosen.wav"/><Dial ')
+    expect(routed.body).not.toContain('Please hold')
     const call = (await h.pool.query<{ language: string; agent_crm_id: string; queue: string }>('select language, agent_crm_id, queue from call_centre.calls')).rows[0]!
     expect(call).toMatchObject({ language: 'ha', agent_crm_id: A1, queue: 'general' })
     // the agent is now busy and was told about the call
@@ -41,7 +44,9 @@ describe('IVR and routing', () => {
     const menu = await hook(h, VOICE, ev())
     expect(menu.body).toContain('<Redirect>https://api.call.test/api/webhooks/at/voice?secret=webhook-secret-1234&amp;nokey=1</Redirect>')
     expect((await hook(h, `${VOICE}?nokey=1`, ev())).body).toContain('&amp;nokey=2')      // heard a second time
-    expect((await hook(h, `${VOICE}?nokey=2`, ev())).body).toContain('<Dial ')
+    const silent = await hook(h, `${VOICE}?nokey=2`, ev())
+    expect(silent.body).toContain('<Dial ')
+    expect(silent.body).not.toContain('chosen.wav')                                        // no key, no tone
   })
 
   it('re-asks on an invalid digit and ignores a duplicate routing event', async () => {
@@ -237,5 +242,32 @@ describe('call back instead of answering', () => {
     await hook(h, VOICE, ev())
     await setMode('always')
     expect((await hook(h, VOICE, ev({ dtmfDigits: '1' }))).body).toContain('<Dial ')
+  })
+})
+
+describe('wrap-up after the network has closed the call', () => {
+  const status = async () => (await h.pool.query<{ status: string }>('select status from call_centre.agent_presence')).rows[0]!.status
+  async function endedInbound() {
+    const a = await agentOnline('agent1@x.test')
+    await hook(h, VOICE, ev()); await hook(h, VOICE, ev({ dtmfDigits: '1' }))
+    await hook(h, VOICE, ev({ isActive: '0', durationInSeconds: '40', recordingUrl: 'https://rec.test/w.mp3' }))
+    expect(await status()).toBe('acw')
+    return a
+  }
+
+  it('still offers the call to be written up, and saving it frees the agent', async () => {
+    const a = await endedInbound()
+    const owed = (await h.get('/api/calls/wrap-up', a)).json as { pending: boolean; call: { id: string; number: string } }
+    expect(owed).toMatchObject({ pending: true, call: { number: '+2348035550142' } })
+    expect((await h.send('POST', `/api/calls/${owed.call.id}/wrap-up`, a, { outcome: 'Resolved on the call', notes: '' })).status).toBe(204)
+    expect(await status()).toBe('available')
+    expect((await h.get('/api/calls/wrap-up', a)).json).toEqual({ pending: false, call: null })
+  })
+
+  it('can be skipped, but not by someone who is not in wrap-up', async () => {
+    const a = await endedInbound()
+    expect((await h.send('POST', '/api/calls/wrap-up/skip', a)).status).toBe(204)
+    expect(await status()).toBe('available')
+    expect((await h.send('POST', '/api/calls/wrap-up/skip', a)).status).toBe(409)
   })
 })

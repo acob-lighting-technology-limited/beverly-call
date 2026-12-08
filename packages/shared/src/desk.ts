@@ -54,6 +54,8 @@ export const activeCallSchema = z.object({
   lineEnded: z.boolean().optional(),
 })
 export type ActiveCall = z.infer<typeof activeCallSchema>
+/** I am held in wrap-up with no call on screen: the last call still to be written up, if there is one. */
+export type PendingWrapUp = { pending: boolean; call: { id: string; number: string } | null }
 /** Answer to "call this customer": the call now open on the agent's call screen, and the number to dial on their own phone or dialler. */
 export const placedCallSchema = z.object({ callId: z.string(), phone: z.string(), name: z.string() })
 export type PlacedCall = z.infer<typeof placedCallSchema>

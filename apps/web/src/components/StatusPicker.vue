@@ -39,7 +39,7 @@ async function pick(id: SelfPresenceStatus): Promise<void> {
 }
 const isAdmin = computed(() => session.user?.role === 'admin')
 const hint = computed(() => {
-  if (presence.locked) return presence.status === 'busy' ? 'You are on a call. Your status unlocks after wrap-up.' : 'In wrap-up. Finish the call notes to take the next call.'
+  if (presence.locked) return presence.status === 'busy' ? 'You are on a call. Your status unlocks after wrap-up.' : 'In wrap-up. Open Calls to finish and take the next call.'
   const t = hms(presence.elapsedSeconds)
   if (presence.choice === 'break') return `On break for ${t}. You will not receive calls.`
   if (presence.choice === 'away') return presence.reason === 'idle' ? `Set to Away after being idle, ${t} ago. Pick Available when you are back.` : `Away for ${t}. You will not receive calls.`

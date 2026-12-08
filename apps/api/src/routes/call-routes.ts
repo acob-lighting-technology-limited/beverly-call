@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify'
 import { customerByNumber } from '../beverly/by-number.js'
-import { CALL_ALERT, outagesSchema, transferSchema, noteSchema, wrapUpSchema, languageSchema, dialSchema, phoneReportSchema, type WaitingCallers, type ActiveCall, type CallNote, type PlacedCall } from '@beverly-call/shared'
+import { CALL_ALERT, outagesSchema, transferSchema, noteSchema, wrapUpSchema, languageSchema, dialSchema, phoneReportSchema, type PendingWrapUp, type WaitingCallers, type ActiveCall, type CallNote, type PlacedCall } from '@beverly-call/shared'
 import type { AppDeps } from '../app.js'
 import { requireCallTaker } from '../auth/guards.js'
 import { contactNames } from './contact-routes.js'
@@ -75,6 +75,31 @@ export const callRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): F
     try { await carrier.transferCall(live.sessionId, { number: phone }, live.leg) }
     catch (e) { if (e instanceof ProviderUnavailable) return reply.code(502).send({ error: 'The phone network refused the transfer.' }); throw e }
     await auditAs(pool, req, 'call.transfer_number', 'call', req.params.id)
+    return reply.code(204).send()
+  })
+
+  /** In wrap-up with nothing open: an incoming call is closed by the phone network before its notes are written. */
+  const heldInWrapUp = async (userId: string): Promise<boolean> =>
+    Boolean((await pool.query(
+      `select 1 from call_centre.agent_presence where agent_crm_id = $1 and status = 'acw'
+         and not exists (select 1 from call_centre.calls where agent_crm_id = $1 and ended_at is null)`, [userId])).rowCount)
+
+  app.get('/calls/wrap-up', { preHandler: agent }, async (req): Promise<PendingWrapUp> => {
+    const me = req.session!.user.id
+    if (!(await heldInWrapUp(me))) return { pending: false, call: null }
+    const r = await pool.query<{ id: string; caller_number: string }>(
+      `select id, caller_number from call_centre.calls where agent_crm_id = $1 and (disposition is null or disposition = 'escalated')
+         and started_at > now() - interval '24 hours' order by started_at desc limit 1`, [me])
+    const last = r.rows[0]
+    return { pending: true, call: last ? { id: last.id, number: last.caller_number } : null }
+  })
+
+  /** Leave wrap-up without writing notes. */
+  app.post('/calls/wrap-up/skip', { preHandler: agent }, async (req, reply) => {
+    const me = req.session!.user.id
+    if (!(await heldInWrapUp(me))) return reply.code(409).send({ error: 'You are not waiting on a wrap-up' })
+    await pool.query(`update call_centre.agent_presence set status = 'available', idle_since = now() where agent_crm_id = $1 and status = 'acw'`, [me])
+    await auditAs(pool, req, 'call.wrap_up_skipped', 'agent', me)
     return reply.code(204).send()
   })
 

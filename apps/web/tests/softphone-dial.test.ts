@@ -6,7 +6,7 @@ const sdk = { call: vi.fn(), hangup: vi.fn() }
 let reply: (r: { failed: boolean; event?: string; code?: string; reason?: string }) => void = () => {}
 
 vi.mock('africastalking-client', () => ({ default: { Client: class { on = (n: string, fn: (p?: unknown) => void) => { events[n] = fn }; call = sdk.call; hangup = sdk.hangup; destroy = () => {} } } }))
-vi.mock('../src/lib/phone-tap', () => ({ tapPhoneService: (fn: typeof reply) => { reply = fn } }))
+vi.mock('../src/lib/phone-tap', () => ({ line: { callSent: false, socket: null }, tapPhoneService: (fn: typeof reply) => { reply = fn } }))
 const api = vi.fn(async (_path: string, _init?: unknown) => ({ token: 't' }))
 vi.mock('../src/lib/api', () => ({ api: (p: string, i?: unknown) => api(p, i) }))
 
@@ -38,6 +38,10 @@ describe('placing a call from the browser', () => {
     expect(phone.dialling).toBe(false)
     expect(phone.failure).toContain('no answer from the phone service')
     expect(api).toHaveBeenCalledWith('/softphone/report', expect.anything())
+    // the call log keeps how far it got, and the phone signs in afresh for the next try
+    expect(JSON.stringify(api.mock.calls)).toContain('call never sent, connection closed')
+    expect(phone.state).toBe('unavailable')
+    expect(phone.outgoing?.stage).toBe('failed')
   })
 
   it('shows the reason the service gives', async () => {

@@ -2,7 +2,7 @@
 import { humanStatus, purchaseTone } from '@/lib/status'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import type { ActiveCall, CustomerDetail, WalletInfo } from '@beverly-call/shared'
+import type { ActiveCall, CustomerDetail, PendingWrapUp, WalletInfo } from '@beverly-call/shared'
 import Icon from '@/components/Icon.vue'
 import Modal from '@/components/Modal.vue'
 import CallDesk from '@/components/CallDesk.vue'
@@ -29,6 +29,8 @@ const phone = useSoftphone()
 
 const call = ref<ActiveCall | null>(null)
 const loading = ref(true)
+/** Held in wrap-up after a call that is no longer on screen. */
+const owed = ref<PendingWrapUp | null>(null)
 const bindOpen = ref(false)
 const saveOpen = ref(false)
 const held = computed({ get: () => phone.held, set: (v: boolean) => phone.setHeld(v) })
@@ -46,7 +48,7 @@ watch(() => phone.ended, async () => {
   popup.value = null
   outcome.value = phone.unanswered ? 'No answer' : 'Resolved on the call'
   if (!call.value) await load()
-  if (call.value) wrapOpen.value = true
+  if (call.value || owed.value?.call) wrapOpen.value = true
 })
 /* A new call from this browser (including "Call again") puts any open wrap-up away. */
 watch(() => phone.dialling, (on) => { if (on) { wrapOpen.value = false; talked.value = false; talk.value = 0; void load() } })
@@ -80,6 +82,7 @@ async function load(): Promise<void> {
     if (!c && call.value && talked.value) return
     if (c && c.id !== call.value?.id) { talked.value = phone.connected; talk.value = 0 }
     call.value = c
+    owed.value = c ? null : await api<PendingWrapUp>('/calls/wrap-up').catch(() => null)
   } finally { loading.value = false }
 }
 onMounted(() => {
@@ -130,11 +133,16 @@ async function transfer(agentId: string, name: string, warm: boolean): Promise<v
   try { await api(`/calls/${call.value.id}/transfer`, { method: 'POST', body: JSON.stringify({ toAgentId: agentId, warm }) }); toast.show(warm ? `Warm transfer to ${name}` : `Transferred to ${name}`); popup.value = null; talked.value = false; call.value = null; await load() }
   catch { toast.show(`${name} is no longer available`); popup.value = null }
 }
+async function skipWrap(): Promise<void> {
+  try { await api('/calls/wrap-up/skip', { method: 'POST' }); owed.value = null; await presence.beat() }
+  catch { toast.show('Could not set you to Available') }
+}
 async function saveWrap(): Promise<void> {
-  if (!call.value) return
+  const id = call.value?.id ?? owed.value?.call?.id
+  if (!id) return
   try {
-    await api(`/calls/${call.value.id}/wrap-up`, { method: 'POST', body: JSON.stringify({ outcome: outcome.value, notes: notes.value }) })
-    toast.show('Wrap-up saved'); wrapOpen.value = false; talked.value = false; call.value = null; notes.value = ''; detail.value = null; wallet.value = null
+    await api(`/calls/${id}/wrap-up`, { method: 'POST', body: JSON.stringify({ outcome: outcome.value, notes: notes.value }) })
+    toast.show('Wrap-up saved'); owed.value = null; void presence.beat(); wrapOpen.value = false; talked.value = false; call.value = null; notes.value = ''; detail.value = null; wallet.value = null
     await presence.set('available'); await load()
   } catch { toast.show('Could not save the wrap-up') }
 }
@@ -158,6 +166,15 @@ const onTouchEnd = (e: TouchEvent) => { if (touchY - e.changedTouches[0]!.client
     <div class="cf" @touchstart.passive="onTouchStart" @touchend="onTouchEnd">
       <div class="ct"><span v-if="call && phone.connected && !waiting && call.recorded !== false" class="rec" role="status">REC</span><span v-else-if="call && phone.connected && !waiting" class="rec rec-off" role="status" title="Calls taken from the hold queue are not recorded.">Not recorded</span><span v-else-if="call?.direction === 'outbound' && !talked" class="rec rec-off" title="Not recorded unless you call from this browser.">Outgoing</span></div>
       <div v-if="loading" class="mid"><div class="sub">Checking for your active call…</div></div>
+      <div v-else-if="!call && owed?.pending" class="mid">
+        <div class="nm">Finish your last call</div>
+        <div v-if="owed.call" class="sub">{{ settings.p.mask ? maskPhone(owed.call.number) : owed.call.number }}</div>
+        <div class="sub" role="status">You are in wrap-up and will not get calls until you finish.</div>
+        <div class="ctx">
+          <button v-if="owed.call" class="chipb" @click="wrapOpen = true"><Icon name="note" />Write call notes</button>
+          <button class="chipb" @click="skipWrap"><Icon name="phone" />Back to Available</button>
+        </div>
+      </div>
       <div v-else-if="!call" class="mid"><div class="nm">No active call</div><div class="sub">{{ presence.status === 'available' ? 'You are available. Calls will appear here.' : 'Set yourself to Available to receive calls.' }}</div>
         <div v-if="phone.state !== 'off'" class="ctx">
           <button v-if="alerts === 'default'" class="chipb" @click="allowAlerts"><Icon name="alert" />Alert me when I am in another app</button>

@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { api } from '@/lib/api'
-import { tapPhoneService, type PhoneReply } from '@/lib/phone-tap'
+import { line, tapPhoneService, type PhoneReply } from '@/lib/phone-tap'
 import { listenForAnswer, phonePeer, tapRemoteAudio } from '@/lib/answer-detect'
 import { createAudioWatch, FAULT_TEXT, readAudio, SAMPLE_MS } from '@/lib/audio-health'
 import { startRingback, stopRingback } from '@/lib/ringtone'
@@ -125,10 +125,10 @@ export const useSoftphone = defineStore('softphone', () => {
   function report(stage: string, r?: Partial<PhoneReply>): void {
     void api('/softphone/report', { method: 'POST', body: JSON.stringify({ stage, code: r?.code, reason: r?.reason }) })?.catch?.(() => undefined)
   }
-  function failDial(r: Partial<PhoneReply>): void {
+  function failDial(r: Partial<PhoneReply> & { detail?: string }): void {
     if (!dialling.value) return
     failure.value = `The call did not go through: ${r.reason ?? 'no answer from the phone service'}${r.code ? ` (${r.code})` : ''}`
-    report('call_failed', r)
+    report('call_failed', r.detail ? { ...r, reason: r.detail } : r)
     unanswered.value = true
     stage('failed')
     try { client?.hangup() } catch { /* nothing to hang up */ }
@@ -153,6 +153,12 @@ export const useSoftphone = defineStore('softphone', () => {
     answering.value = false
     failure.value = `The call could not be answered: ${why}`
     report('answer_failed', { reason: why.slice(0, 200) })
+  }
+  /** Nothing came back. Note how far the call got, and sign the phone in again so the next try has a fresh connection. */
+  function dialUnanswered(): void {
+    if (!dialling.value) return
+    failDial({ detail: `no reply in ${DIAL_ACK_MS / 1000} s (call ${line.callSent ? 'sent' : 'never sent'}, connection ${line.socket?.readyState === 1 ? 'open' : 'closed'}, last heard: ${lastReply || 'nothing'})` })
+    reconnect()
   }
   function heard(r: PhoneReply): void {
     if (r.event) lastReply = r.event
@@ -244,7 +250,8 @@ export const useSoftphone = defineStore('softphone', () => {
     unanswered.value = false
     dialling.value = true
     failure.value = null
-    ack = setTimeout(() => failDial({}), DIAL_ACK_MS)
+    lastReply = ''; line.callSent = false
+    ack = setTimeout(dialUnanswered, DIAL_ACK_MS)
     client.call(toDialable(number))
     if (!opts.internal) startRingback()
     return true
