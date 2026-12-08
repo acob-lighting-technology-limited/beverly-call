@@ -46,7 +46,7 @@ defineExpose({ load })
         <span class="bp-s">Requested by {{ b.requestedByName }} · {{ shortDate(b.createdAt) }}<template v-if="b.crmResult"> · CRM: {{ b.crmResult === 'primary' ? 'phone set' : 'added as extra number' }}</template></span>
         <span class="bp-s">Confirmed: {{ confirmed(b) }}</span>
         <span v-if="b.decidedByName || b.decisionNote" class="bp-s">{{ b.decidedByName }}<template v-if="b.decisionNote"> · {{ b.decisionNote }}</template></span></div>
-      <template v-if="open(b) && canDecide && b.requestedBy !== session.user?.id">
+      <template v-if="open(b) && canDecide && (session.role === 'admin' || b.requestedBy !== session.user?.id)">
         <button v-if="b.status === 'pending'" :disabled="busy === b.id" @click="decide(b, false)">Reject</button><button class="y" :disabled="busy === b.id" @click="decide(b, true)">Approve</button>
       </template>
       <button v-else-if="b.status === 'applied' && canDecide" :disabled="busy === b.id" @click="remove(b)">Remove</button>

@@ -107,6 +107,13 @@ describe('binding numbers', () => {
     expect(actions).toContain('binding.request'); expect(actions).toContain('binding.apply'); expect(actions).toContain('binding.reject')
   })
 
+  it('lets an admin approve their own request', async () => {
+    const adm = await h.as('admin1@x.test')
+    const mine = await h.send('POST', '/api/bindings', adm, { phone: '0802 555 0144', customerId: C1, meters: ['KN-0001'], checks: CHECKS })
+    const done = await h.send('POST', `/api/bindings/${mine.json[0].id}/decision`, adm, { approve: true })
+    expect(done.json).toMatchObject({ status: 'applied' })
+  })
+
   it('never lets one number wait for approval under two customers', async () => {
     const a = await h.as('agent1@x.test')
     expect((await h.send('POST', '/api/bindings', a, { phone: '0806 555 0133', customerId: C1, meters: ['KN-0001'], checks: CHECKS })).status).toBe(201)

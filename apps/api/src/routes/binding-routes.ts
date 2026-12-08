@@ -28,7 +28,7 @@ const toBinding = (r: Row, decider: string | null): PhoneBinding => ({
 /**
  * Binding calling numbers to customers. Any number of numbers may be bound to one customer, meter or account (spouse, tenant,
  * caretaker), and one number may cover several meters of the same customer, but a number never belongs to two customers.
- * Agents request after verifying the caller; a different supervisor approves; approval writes the number into Beverly's CRM
+ * Agents request after verifying the caller; a different supervisor approves (an admin may approve their own); approval writes the number into Beverly's CRM
  * (only when it has no phone for the customer) and from then on the number identifies the caller on every call.
  */
 export const bindingRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): FastifyPluginAsync => async (app) => {
@@ -109,7 +109,7 @@ export const bindingRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps)
       await tell('A bound number was removed')
       return toBinding({ ...cur, status: 'rejected', decision_note: body.data.note ?? 'Removed' }, me.name)
     }
-    if (cur.requested_by === me.id) return reply.code(403).send({ error: 'Someone else must approve your request' })
+    if (cur.requested_by === me.id && me.role !== 'admin') return reply.code(403).send({ error: 'Someone else must approve your request' })
     if (!body.data.approve) {
       const r = await pool.query(`update call_centre.phone_bindings set status = 'rejected', decided_by = $2, decided_at = now(), decision_note = $3 where id = $1 and status = 'pending'`, [cur.id, me.id, body.data.note ?? null])
       if (!r.rowCount) return reply.code(409).send({ error: 'This request was already decided' })
