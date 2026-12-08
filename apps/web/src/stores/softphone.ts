@@ -22,6 +22,8 @@ const SILENCE = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+A
 
 /** The phone service must acknowledge a call within this time, or the call never left. */
 const DIAL_ACK_MS = 20_000
+/** A network that rings does so within this long of opening the line (its tones are up to 4 s apart). */
+export const NETWORK_RING_MS = 5_000
 /** An answered call must be on the line within this time. */
 const ANSWER_MS = 10_000
 
@@ -99,14 +101,21 @@ export const useSoftphone = defineStore('softphone', () => {
 
   let stopListening: (() => void) | null = null
   let poll: ReturnType<typeof setInterval> | undefined
-  const unwatch = (): void => { stopListening?.(); stopListening = null; clearInterval(poll) }
+  let ownRing: ReturnType<typeof setTimeout> | undefined
+  const unwatch = (): void => { stopListening?.(); stopListening = null; clearInterval(poll); clearTimeout(ownRing) }
   /**
    * Waits for the pick-up (the sound on the line, or the carrier telling the server) and for the end of the call, which
    * the phone service does not always tell the browser.
    */
   function watchForAnswer(): void {
     unwatch()
-    stopListening = listenForAnswer(() => markAnswered())
+    // One ring only: the network's own when it sends one. Ours is for a line that stays silent.
+    ownRing = setTimeout(startRingback, NETWORK_RING_MS)
+    stopListening = listenForAnswer(() => markAnswered(), (sound) => {
+      if (sound === 'silence') return
+      clearTimeout(ownRing)
+      stopRingback()
+    })
     poll = setInterval(() => {
       const mine = outgoing.value?.startedAt
       void api<{ answeredAt?: string | null; lineEnded?: boolean } | null>('/calls/active')
@@ -253,7 +262,6 @@ export const useSoftphone = defineStore('softphone', () => {
     lastReply = ''; line.callSent = false
     ack = setTimeout(dialUnanswered, DIAL_ACK_MS)
     client.call(toDialable(number))
-    if (!opts.internal) startRingback()
     return true
   }
   const answer = (): void => {
@@ -284,6 +292,7 @@ export const useSoftphone = defineStore('softphone', () => {
   function markAnswered(): void {
     if (!outgoing.value || outgoing.value.answeredAt || !connected.value) return
     stopListening?.()
+    clearTimeout(ownRing)
     stopRingback()
     outgoing.value = { ...outgoing.value, stage: 'answered', answeredAt: Date.now() }
     watchHealth()

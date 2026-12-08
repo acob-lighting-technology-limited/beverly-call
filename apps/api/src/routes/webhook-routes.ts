@@ -11,7 +11,7 @@ import { agentsOnShift } from '../shifts/store.js'
 import { notify, webPushSender } from '../notify/notify.js'
 import { LINE_CLOSED } from '../telephony/carrier.js'
 
-interface CallRow { id: string; queue: string; agent_crm_id: string | null; language: string; turned_away?: boolean }
+interface CallRow { id: string; queue: string; agent_crm_id: string | null; language: string; disposition?: string | null; turned_away?: boolean }
 const TURNED_AWAY = 'Not answered, added to callbacks'
 interface PresenceRow { agent_crm_id: string; client_name: string; status: string; languages: string[]; skills: string[]; idle_since: Date; last_seen: Date }
 
@@ -234,7 +234,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     const created = await pool.query(
       `insert into call_centre.calls (at_session_id, direction, caller_number, queue) values ($1,$2,$3,'ivr') on conflict (at_session_id) do nothing`,
       [ev.sessionId, ev.direction, ev.callerNumber])
-    const c = await pool.query<CallRow>(`select id, queue, agent_crm_id, language,
+    const c = await pool.query<CallRow>(`select id, queue, agent_crm_id, language, disposition,
          exists (select 1 from call_centre.call_notes n where n.call_id = calls.id and n.body = $2) as turned_away
        from call_centre.calls where at_session_id = $1`, [ev.sessionId, TURNED_AWAY])
     const call = c.rows[0]
@@ -282,7 +282,10 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
         await notify(pool, send, { userId: call.agent_crm_id, category: 'sys', tone: 'ye', title: 'You missed a call', body: ev.callerNumber, link: '/log' })
       }
     } else if (!ev.fromClient && call.agent_crm_id) await pool.query(`update call_centre.agent_presence set status = 'acw', idle_since = now() where agent_crm_id = $1 and status = 'busy'`, [call.agent_crm_id])
-    if (ev.recordingUrl) await saveRecording(ev, call.id)
+    // A caller who ends a voicemail by hanging up is reported here, not to the voicemail address: it is still a message.
+    const message = ev.direction === 'inbound' && !ev.fromClient && !call.agent_crm_id && (call.disposition === 'no_agent' || call.disposition === 'voicemail')
+    if (ev.recordingUrl && message) { if (call.disposition !== 'voicemail') await voicemail(ev, call) }
+    else if (ev.recordingUrl) await saveRecording(ev, call.id)
     return answer(NOTHING)
   })
 

@@ -271,3 +271,15 @@ describe('wrap-up after the network has closed the call', () => {
     expect((await h.send('POST', '/api/calls/wrap-up/skip', a)).status).toBe(409)
   })
 })
+
+describe('voicemail ended by hanging up', () => {
+  it('is marked as a voicemail once, though it arrives with the end of the call', async () => {
+    await hook(h, VOICE, ev()); await hook(h, VOICE, ev({ dtmfDigits: '1' }))     // nobody free: voicemail offered
+    const end = ev({ isActive: '0', durationInSeconds: '30', recordingUrl: 'https://rec.test/vm.mp3' })
+    await hook(h, VOICE, end); await hook(h, VOICE, end)
+    expect((await h.pool.query<{ disposition: string }>('select disposition from call_centre.calls')).rows[0]!.disposition).toBe('voicemail')
+    expect((await h.pool.query<{ reason: string }>('select reason from call_centre.callbacks')).rows).toEqual([{ reason: 'Left a voicemail' }])
+    expect((await h.pool.query('select 1 from call_centre.recordings')).rowCount).toBe(1)
+    expect((await h.pool.query(`select 1 from call_centre.notifications where title = 'New voicemail'`)).rowCount).toBeGreaterThan(0)
+  })
+})

@@ -21,6 +21,10 @@ async function ready() {
   return phone
 }
 
+const rings = vi.hoisted(() => ({ start: vi.fn(), stop: vi.fn(), sound: undefined as undefined | ((s: string) => void) }))
+vi.mock('../src/lib/ringtone', () => ({ startRingback: rings.start, stopRingback: rings.stop }))
+vi.mock('../src/lib/answer-detect', () => ({ tapRemoteAudio: () => {}, phonePeer: () => null, listenForAnswer: (_v: () => void, onSound: (s: string) => void) => { rings.sound = onSound; return () => {} } }))
+
 describe('placing a call from the browser', () => {
   beforeEach(() => { setActivePinia(createPinia()); vi.useFakeTimers(); api.mockClear(); sdk.call.mockClear() })
   afterEach(() => { vi.useRealTimers() })
@@ -156,5 +160,33 @@ describe('the outgoing call screen state', () => {
     const phone = await ready()
     phone.call('07000000000', { internal: true })
     expect(phone.outgoing).toBeNull()
+  })
+})
+
+describe('one ring on an outgoing call', () => {
+  beforeEach(() => { setActivePinia(createPinia()); vi.useFakeTimers(); api.mockClear(); api.mockImplementation(async () => ({ token: 't' })) })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('is quiet until the line opens, then leaves the ringing to the network when it sends one', async () => {
+    const phone = await ready()
+    rings.start.mockClear()
+    phone.call('08162300002')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(rings.start).not.toHaveBeenCalled()
+    events.callaccepted!()
+    rings.sound!('tone')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(rings.start).not.toHaveBeenCalled()
+    phone.hangup()
+  })
+  it('rings itself when the open line stays silent', async () => {
+    const phone = await ready()
+    rings.start.mockClear()
+    phone.call('08162300002')
+    events.callaccepted!()
+    rings.sound!('silence')
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(rings.start).toHaveBeenCalledTimes(1)
+    phone.hangup()
   })
 })

@@ -60,8 +60,8 @@ export function tapRemoteAudio(): void {
   }
 }
 
-/** Calls `onVoice` once when someone is heard. Returns a function that stops listening. */
-export function listenForAnswer(onVoice: () => void): () => void {
+/** Calls `onVoice` once when someone is heard, and `onSound` with each sample. Returns a function that stops listening. */
+export function listenForAnswer(onVoice: () => void, onSound?: (sound: Sound) => void): () => void {
   if (typeof AudioContext === 'undefined') return () => {}
   let context: AudioContext | null = null
   let source: MediaStream | null = null
@@ -82,7 +82,9 @@ export function listenForAnswer(onVoice: () => void): () => void {
       if (context.state === 'suspended') void context.resume()
       const db = new Float32Array(analyser.frequencyBinCount)
       analyser.getFloatFrequencyData(db)
-      if (heard(classify(db, context.sampleRate / analyser.fftSize))) { stop(); onVoice() }
+      const sound = classify(db, context.sampleRate / analyser.fftSize)
+      onSound?.(sound)
+      if (heard(sound)) { stop(); onVoice() }
     } catch { stop() }
   }, 100)
   const stop = (): void => { clearInterval(timer); void context?.close().catch(() => undefined); context = null }
