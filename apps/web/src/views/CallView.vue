@@ -31,7 +31,6 @@ const call = ref<ActiveCall | null>(null)
 const loading = ref(true)
 const bindOpen = ref(false)
 const saveOpen = ref(false)
-const secs = ref(0)
 const held = computed({ get: () => phone.held, set: (v: boolean) => phone.setHeld(v) })
 const muted = computed({ get: () => phone.muted, set: (v: boolean) => phone.setMuted(v) })
 const popup = ref<'keypad' | 'transfer' | null>(null)
@@ -53,9 +52,17 @@ watch(() => phone.ended, async () => {
 watch(() => phone.dialling, (on) => { if (on) { wrapOpen.value = false; talked.value = false; talk.value = 0; void load() } })
 /** Placing or ringing: nobody has been marked as answering yet. */
 const waiting = computed(() => !!phone.outgoing && !phone.outgoing.answeredAt && phone.busy)
-/** Talk time of an outgoing call: starts when the agent marks it answered, and holds after it ends. */
+/**
+ * A call routed to me that I have not picked up. The server names me as its agent before my phone rings, so until the
+ * audio is on this browser it is an incoming call to answer, not one in progress.
+ */
+const ringingIn = computed(() => call.value?.direction === 'inbound' && !phone.connected && !phone.dialling && !talked.value && phone.state !== 'off')
+/** Talk time: starts when the other person is on the line, and holds after the call ends. */
 const talk = ref(0)
-function countTalk(): void { const at = phone.outgoing?.answeredAt; if (at && phone.connected) talk.value = Math.floor((Date.now() - at) / 1000) }
+function countTalk(): void {
+  const at = call.value?.direction === 'inbound' ? phone.connectedAt : phone.outgoing?.answeredAt
+  if (at && phone.connected) talk.value = Math.floor((Date.now() - at) / 1000)
+}
 function dial(): void { if (call.value && !phone.call(call.value.number)) toast.show('The browser phone is not ready') }
 const alerts = ref(notifyPermission())
 async function allowAlerts(): Promise<void> { alerts.value = await askToNotify() }
@@ -73,13 +80,12 @@ async function load(): Promise<void> {
     if (!c && call.value && talked.value) return
     if (c && c.id !== call.value?.id) { talked.value = phone.connected; talk.value = 0 }
     call.value = c
-    if (c) secs.value = Math.max(0, Math.floor((Date.now() - Date.parse(c.startedAt)) / 1000))
   } finally { loading.value = false }
 }
 onMounted(() => {
   void load()
-  tick = window.setInterval(() => { if (call.value) secs.value++; countTalk() }, 1000)
-  poll = window.setInterval(() => { if (!document.hidden && !wrapOpen.value) void load() }, 5000)
+  tick = window.setInterval(countTalk, 1000)
+  poll = window.setInterval(() => { if (!document.hidden && !wrapOpen.value) void load() }, 3000)
   document.addEventListener('keydown', onKey)
 })
 onBeforeUnmount(() => { clearInterval(tick); clearInterval(poll); document.removeEventListener('keydown', onKey) })
@@ -159,11 +165,20 @@ const onTouchEnd = (e: TouchEvent) => { if (touchY - e.changedTouches[0]!.client
         </div>
         <div v-if="phone.state === 'unavailable'" class="sub" role="status">Browser phone not connected. Reconnecting…</div>
         <div v-if="alerts === 'denied'" class="sub">Notifications are blocked for this site, so calls cannot alert you from other apps.</div></div>
+      <div v-else-if="ringingIn" class="mid">
+        <div class="av" aria-hidden="true">{{ initials }}</div>
+        <div class="nm">{{ call.name }}</div><div class="sub">{{ number }}</div>
+        <div class="sub" role="status">{{ phone.ringing ? 'Incoming call' : phone.state === 'ready' ? 'Incoming call. Waiting for it to ring in this browser…' : 'Incoming call, but the browser phone is not connected.' }}</div>
+        <div class="ctx">
+          <button class="chipb" :disabled="!phone.ringing" @click="phone.hangup()"><Icon name="phone" style="transform: rotate(135deg)" />Decline</button>
+          <button class="chipb" :disabled="!phone.ringing" @click="phone.answer()"><Icon name="phone" />Answer</button>
+        </div>
+      </div>
       <template v-else>
         <div class="mid">
           <div class="av" aria-hidden="true">{{ initials }}</div>
           <div class="nm">{{ call.name }}</div><div class="sub">{{ number }}</div>
-          <div class="tm">{{ clock(call.direction === 'outbound' ? talk : secs) }}</div>
+          <div class="tm">{{ clock(talk) }}</div>
           <div v-if="held" id="hd2">On hold</div>
           <button v-if="call.direction === 'outbound' && phone.state === 'ready' && !phone.busy && !talked" class="chipb" @click="dial"><Icon name="phone" />Call from this browser</button>
           <button v-else-if="waiting" class="chipb" @click="phone.minimise(false)"><Icon name="phone" />Show the calling screen</button>

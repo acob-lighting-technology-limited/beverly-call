@@ -44,6 +44,8 @@ export const useSoftphone = defineStore('softphone', () => {
   const ringing = ref<string | null>(null)
   const dialling = ref(false)
   const connected = ref(false)
+  /** When the audio line opened: an incoming call's talk time counts from here. */
+  const connectedAt = ref<number | null>(null)
   /** Goes up each time a call that had audio, or that we placed, ends. The call screen watches it to open wrap-up. */
   const ended = ref(0)
   const busy = computed(() => !!ringing.value || dialling.value || connected.value)
@@ -157,6 +159,7 @@ export const useSoftphone = defineStore('softphone', () => {
       on('calling', () => { dialling.value = true })
       on('callaccepted', () => {
         clearTimeout(ack); ringing.value = null; dialling.value = false; connected.value = true
+        connectedAt.value = Date.now()
         const o = outgoing.value
         if (!o || o.stage === 'open' || o.answeredAt) return
         report('line_open', { reason: `after ${Math.round((Date.now() - o.startedAt) / 1000)} s, ${o.stage === 'ringing' ? 'with' : 'without'} a ringing signal` })
@@ -221,5 +224,5 @@ export const useSoftphone = defineStore('softphone', () => {
     ended.value++
   }
 
-  return { outgoing, unanswered, muted, held, markAnswered, minimise, finishOutgoing, failure, state, ringing, dialling, connected, ended, busy, start, stop, call, answer, hangup, setMuted, setHeld, dtmf }
+  return { outgoing, unanswered, muted, held, markAnswered, minimise, finishOutgoing, failure, state, ringing, dialling, connected, connectedAt, ended, busy, start, stop, call, answer, hangup, setMuted, setHeld, dtmf }
 })
