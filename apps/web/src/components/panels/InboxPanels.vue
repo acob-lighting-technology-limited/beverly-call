@@ -2,6 +2,8 @@
 import AgentProfileCard from '@/components/AgentProfileCard.vue'
 import { shrinkImage } from '@/lib/photo'
 import MyShifts from '@/components/MyShifts.vue'
+import BeforeYouGo from '@/components/BeforeYouGo.vue'
+import { usePresence } from '@/stores/presence'
 import { computed, ref, watch } from 'vue'
 import type { HandoverView } from '@beverly-call/shared'
 import SidePanel from '@/components/SidePanel.vue'
@@ -13,6 +15,7 @@ import { useToast } from '@/stores/toast'
 import { useUi } from '@/stores/ui'
 
 const ui = useUi()
+const presence = usePresence()
 const toast = useToast()
 const session = useSession()
 
@@ -69,6 +72,7 @@ async function clearPhoto(): Promise<void> {
 
 <template>
   <SidePanel :open="ui.panel === 'handover'" title="Shift handover" @close="ui.close">
+    <BeforeYouGo v-if="ui.panel === 'handover' && presence.unavailable" />
     <div class="c"><div class="hd"><Icon name="note" /><b>From the last shift</b></div>
       <template v-if="handover">{{ handover.body }}<small style="display: block; color: var(--mut); margin-top: 6px">{{ handover.by }} · {{ shortDate(handover.at) }}</small></template>
       <span v-else style="color: var(--mut)">No handover note yet.</span></div>

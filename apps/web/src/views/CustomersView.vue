@@ -11,7 +11,6 @@ import KpiTile from '@/components/KpiTile.vue'
 import Modal from '@/components/Modal.vue'
 import BindNumberModal from '@/components/BindNumberModal.vue'
 import CustomerWork from '@/components/CustomerWork.vue'
-import BindingsPanel from '@/components/BindingsPanel.vue'
 import StateBanner from '@/components/StateBanner.vue'
 import FilterPopover, { type FilterGroup } from '@/components/FilterPopover.vue'
 import ViewToggle, { type ViewMode } from '@/components/ViewToggle.vue'
@@ -30,7 +29,6 @@ const session = useSession()
 
 /* ---- directory ---- */
 const bindOpen = ref(false)
-const bindings = ref<InstanceType<typeof BindingsPanel> | null>(null)
 const q = ref('')
 const list = ref<Customer[]>([])
 /** How many customers match the search and filters across the whole directory (the list above only holds what has been loaded). */
@@ -189,7 +187,6 @@ async function callCustomer(): Promise<void> {
     <div v-if="!sel">
       <div v-sticky-head class="head"><div class="ht"><h1>Customers</h1><button v-if="canBind" @click="bindOpen = true">Bind a number</button></div>
         <div v-hover-scroll class="kp"><KpiTile icon="users" :value="count(summary?.total ?? total)" label="Customers" /><KpiTile icon="wallet" :value="summary ? count(summary.low) : '—'" label="Low wallet" dark /></div></div>
-      <BindingsPanel ref="bindings" />
       <div class="cdh">
         <label class="sch"><Icon name="users" /><input v-model="q" type="search" aria-label="Search customers" placeholder="Search by name, phone, email or meter" @input="onInput" /></label>
         <FilterPopover v-model="extra" :groups="groups" /><ViewToggle :model-value="view" @update:model-value="setView" />
@@ -281,7 +278,7 @@ async function callCustomer(): Promise<void> {
       <textarea v-model="note" rows="3" maxlength="1000" placeholder="What should the next agent know?" data-autofocus></textarea>
       <template #footer><button @click="noteOpen = false">Cancel</button><button class="y" @click="saveNote">Save note</button></template>
     </Modal>
-    <BindNumberModal :open="bindOpen" :customer="sel" @close="bindOpen = false" @done="bindings?.load()" />
+    <BindNumberModal :open="bindOpen" :customer="sel" @close="bindOpen = false" />
   </section>
 </template>
 

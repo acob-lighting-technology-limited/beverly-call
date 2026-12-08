@@ -17,7 +17,7 @@ import StatusPicker from '@/components/StatusPicker.vue'
 import PresenceBar from '@/components/PresenceBar.vue'
 import { usePresence } from '@/stores/presence'
 import { useSoftphone } from '@/stores/softphone'
-import { autoFloat, clearRinging, refreshFloat, showRinging } from '@/lib/call-alerts'
+import { autoFloat, canFloat, clearRinging, closeFloat, keepOnTop, openFloat, refreshFloat, showRinging } from '@/lib/call-alerts'
 import { startRingtone, stopRingtone, unlockAudio } from '@/lib/ringtone'
 import IncomingCallScreen from '@/components/IncomingCallScreen.vue'
 import OutgoingCallScreen from '@/components/OutgoingCallScreen.vue'
@@ -69,6 +69,7 @@ watch(() => (session.takesCalls ? session.user!.id : null), async (id) => {
 
 watch(() => softphone.ringing, (from) => {
   if (!from) { stopRingtone(); void clearRinging(); return }
+  window.focus() // honoured by some desktop browsers and installed apps; the call window and notification cover the rest
   if (settings.p.sounds) startRingtone(settings.p.ringtone)
   void showRinging(from, settings.p.sounds && settings.p.ringtone === 'device')
 })
@@ -161,6 +162,18 @@ async function signOut(): Promise<void> {
   void router.push('/login')
 }
 const toggleMenu = () => ui.toggle('menu')
+/*
+ * A page cannot bring itself in front of other programs. The one window that stays on top is the small call window, and a
+ * browser only opens it from a click, so it is opened on the first click after sign-in and then shows each ringing call.
+ */
+let floated = false
+function keepCallWindow(): void {
+  if (floated || !canFloat() || !keepOnTop() || !session.takesCalls || softphone.state === 'off') return
+  floated = true
+  void openFloat(softphone).catch(() => { floated = false })
+}
+document.addEventListener('pointerdown', keepCallWindow, true)
+watch(() => session.takesCalls, (on) => { if (!on) { floated = false; closeFloat() } })
 </script>
 
 <template>
@@ -191,8 +204,6 @@ const toggleMenu = () => ui.toggle('menu')
         <StatusPicker />
         <button class="mi" @click="ui.open('profile')"><Icon name="user" />Profile</button>
         <button class="mi" @click="ui.open('settings')"><Icon name="sliders" />Settings</button>
-        <button class="mi" @click="ui.open('handover')"><Icon name="note" />Shift handover</button>
-        <button class="mi" @click="ui.open('shortcuts')"><Icon name="keys" />Shortcuts</button>
         <button class="mi" @click="ui.open('replies')"><Icon name="help" />Help and replies</button>
         <StaffPortalSwitcher />
         <button class="mi" @click="signOut"><Icon name="out" />Sign out</button>

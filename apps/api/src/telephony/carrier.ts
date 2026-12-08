@@ -15,6 +15,8 @@ export interface CallEvent {
   sessionId: string
   active: boolean
   direction: 'inbound' | 'outbound'
+  /** The carrier reports that the person dialled has picked up. A notice only: no call instructions are expected. */
+  answered?: boolean
   callerNumber: string
   durationSeconds: number
   recordingUrl?: string

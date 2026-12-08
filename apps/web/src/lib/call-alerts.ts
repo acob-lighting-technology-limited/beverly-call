@@ -38,6 +38,15 @@ let redraw: (() => void) | null = null
 /** Call after any change to the phone so the floating window matches. */
 export const refreshFloat = (): void => redraw?.()
 
+const KEEP = 'bc.callwindow'
+/** Keep the small call window open between calls, so a ringing call is in view over other programs. On unless switched off. */
+export const keepOnTop = (): boolean => { try { return localStorage.getItem(KEEP) !== 'off' } catch { return true } }
+export function setKeepOnTop(on: boolean): void {
+  try { localStorage.setItem(KEEP, on ? 'on' : 'off') } catch { /* storage blocked */ }
+  if (!on) closeFloat()
+}
+export const closeFloat = (): void => pip()?.window?.close()
+
 /** Opens the always-on-top window. Must be called from a click. */
 export async function openFloat(phone: FloatPhone): Promise<void> {
   const api = pip()
@@ -86,5 +95,5 @@ export function autoFloat(phone: FloatPhone, inCall: boolean): void {
   try {
     navigator.mediaSession.setActionHandler('enterpictureinpicture' as MediaSessionAction, inCall ? () => { void openFloat(phone).catch(() => undefined) } : null)
   } catch { /* this browser has no automatic window */ }
-  if (!inCall) pip()?.window?.close()
+  if (!inCall && !keepOnTop()) closeFloat()
 }

@@ -9,10 +9,10 @@ const GROUP: Record<InterfaceLocale, string[]> = {
   ig: ['Ọkpụkpọ', 'Ndị ahịa', 'Nlekota', 'Nyocha', 'Nchịkwa'],
 }
 const SCREEN: Record<InterfaceLocale, Record<ScreenId, string>> = {
-  en: { tix: 'Support tickets', call: 'Call', contacts: 'Contacts', log: 'Call log', cust: 'Customers', wall: 'Live wall', cases: 'Escalations', cb: 'Callbacks', rec: 'Recordings', rep: 'Reports', admin: 'Admin' },
-  ha: { tix: 'Support tickets', call: 'Kira', contacts: 'Lambobin waya', log: 'Tarihin kira', cust: 'Abokan ciniki', wall: 'Allon kai tsaye', cases: 'Aika zuwa sama', cb: 'Kira baya', rec: 'Rikodi', rep: 'Rahotanni', admin: 'Gudanarwa' },
-  yo: { tix: 'Support tickets', call: 'Ìpè', contacts: 'Àwọn olùbásọ̀rọ̀', log: 'Àkọsílẹ̀ ìpè', cust: 'Oníbàárà', wall: 'Ògiri ààyè', cases: 'Gbígbé sókè', cb: 'Ìpè padà', rec: 'Àwọn ìgbàsílẹ̀', rep: 'Àwọn ìròyìn', admin: 'Alákòóso' },
-  ig: { tix: 'Support tickets', call: 'Ọkpụkpọ', contacts: 'Kọntaktị', log: 'Ndekọ oku', cust: 'Onye ahịa', wall: 'Ihuenyo ndụ', cases: 'Ibuga elu', cb: 'Kpọgharịa', rec: 'Ndekọ', rep: 'Akụkọ', admin: 'Nchịkwa' },
+  en: { tix: 'Support tickets', call: 'Call', contacts: 'Contacts', log: 'Call log', cust: 'Customers', bind: 'Number bindings', wall: 'Live wall', cases: 'Escalations', cb: 'Callbacks', rec: 'Recordings', rep: 'Reports', admin: 'Admin' },
+  ha: { tix: 'Support tickets', call: 'Kira', contacts: 'Lambobin waya', log: 'Tarihin kira', cust: 'Abokan ciniki', bind: 'Haɗa lambobi', wall: 'Allon kai tsaye', cases: 'Aika zuwa sama', cb: 'Kira baya', rec: 'Rikodi', rep: 'Rahotanni', admin: 'Gudanarwa' },
+  yo: { tix: 'Support tickets', call: 'Ìpè', contacts: 'Àwọn olùbásọ̀rọ̀', log: 'Àkọsílẹ̀ ìpè', cust: 'Oníbàárà', bind: 'Ìsopọ̀ nọ́mbà', wall: 'Ògiri ààyè', cases: 'Gbígbé sókè', cb: 'Ìpè padà', rec: 'Àwọn ìgbàsílẹ̀', rep: 'Àwọn ìròyìn', admin: 'Alákòóso' },
+  ig: { tix: 'Support tickets', call: 'Ọkpụkpọ', contacts: 'Kọntaktị', log: 'Ndekọ oku', cust: 'Onye ahịa', bind: 'Njikọ nọmba', wall: 'Ihuenyo ndụ', cases: 'Ibuga elu', cb: 'Kpọgharịa', rec: 'Ndekọ', rep: 'Akụkọ', admin: 'Nchịkwa' },
 }
 export const groupLabel = (lang: InterfaceLocale, i: number): string => GROUP[lang][i] ?? GROUP.en[i] ?? ''
 export const screenTitle = (lang: InterfaceLocale, s: ScreenId): string => SCREEN[lang][s]

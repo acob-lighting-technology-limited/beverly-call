@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { api } from '@/lib/api'
 import { tapPhoneService, type PhoneReply } from '@/lib/phone-tap'
+import { listenForAnswer, tapRemoteAudio } from '@/lib/answer-detect'
 
 /** `+234…` form the carrier dials: 0803… and 234803… both become +234803…. */
 export function toDialable(n: string): string {
@@ -21,8 +22,8 @@ const SILENCE = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+A
 const DIAL_ACK_MS = 20_000
 
 /**
- * An outgoing call as the agent sees it. `open` means the phone service has opened the audio line: it does not tell the
- * browser when the person picks up, so the agent confirms that (`answered`).
+ * An outgoing call as the agent sees it. `open` means the phone service has opened the audio line but nobody has picked up
+ * yet. It becomes `answered` by itself: when the carrier reports it, or when a voice is heard on the line.
  */
 export interface Outgoing {
   number: string
@@ -63,7 +64,21 @@ export const useSoftphone = defineStore('softphone', () => {
   const failure = ref<string | null>(null)
   let ack: ReturnType<typeof setTimeout> | undefined
 
-  function reset(): void { clearTimeout(ack); ringing.value = null; dialling.value = false; connected.value = false; muted.value = false; held.value = false }
+  let stopWatching: (() => void) | null = null
+  const unwatch = (): void => { stopWatching?.(); stopWatching = null }
+  /** Waits for the pick-up: the sound on the line, and what the carrier has told the server. */
+  function watchForAnswer(): void {
+    unwatch()
+    const quiet = listenForAnswer(() => markAnswered())
+    const poll = setInterval(() => {
+      const mine = outgoing.value?.startedAt
+      void api<{ answeredAt?: string | null } | null>('/calls/active')
+        ?.then((c) => { if (c?.answeredAt && outgoing.value?.startedAt === mine) markAnswered() })
+        .catch(() => undefined)
+    }, 1500)
+    stopWatching = () => { quiet(); clearInterval(poll) }
+  }
+  function reset(): void { unwatch(); clearTimeout(ack); ringing.value = null; dialling.value = false; connected.value = false; muted.value = false; held.value = false }
   const stage = (s: Outgoing['stage']): void => { if (outgoing.value) outgoing.value = { ...outgoing.value, stage: s } }
 
   /** Keeps the phone service's answer with the call, so a failure can be read afterwards in the call log. */
@@ -115,6 +130,7 @@ export const useSoftphone = defineStore('softphone', () => {
       const { token } = await api<{ token: string }>('/softphone/token')
       const sdk = await import('africastalking-client')
       tapPhoneService(heard)
+      tapRemoteAudio()
       if (mine !== generation || !wanted) return
       const c = new (sdk.default ?? sdk).Client(token, { sounds: { ringing: SILENCE } })
       client = c
@@ -132,6 +148,7 @@ export const useSoftphone = defineStore('softphone', () => {
         if (!o || o.stage === 'open' || o.answeredAt) return
         report('line_open', { reason: `after ${Math.round((Date.now() - o.startedAt) / 1000)} s, ${o.stage === 'ringing' ? 'with' : 'without'} a ringing signal` })
         stage('open')
+        watchForAnswer()
       })
       on('hangup', () => {
         const had = connected.value || dialling.value
@@ -170,8 +187,10 @@ export const useSoftphone = defineStore('softphone', () => {
   const setHeld = (v: boolean): void => { held.value = v; if (connected.value) { if (v) client?.hold(); else client?.unhold() } }
   const dtmf = (k: string): void => { if (connected.value) client?.dtmf(k) }
 
-  const theyAnswered = (): void => {
-    if (outgoing.value && connected.value) outgoing.value = { ...outgoing.value, stage: 'answered', answeredAt: Date.now() }
+  function markAnswered(): void {
+    if (!outgoing.value || outgoing.value.answeredAt || !connected.value) return
+    unwatch()
+    outgoing.value = { ...outgoing.value, stage: 'answered', answeredAt: Date.now() }
   }
   const minimise = (v: boolean): void => { if (outgoing.value) outgoing.value = { ...outgoing.value, minimised: v } }
   /** Leaves the outgoing screen for wrap-up, hanging up first if the call is still going. */
@@ -183,5 +202,5 @@ export const useSoftphone = defineStore('softphone', () => {
     ended.value++
   }
 
-  return { outgoing, unanswered, muted, held, theyAnswered, minimise, finishOutgoing, failure, state, ringing, dialling, connected, ended, busy, start, stop, call, answer, hangup, setMuted, setHeld, dtmf }
+  return { outgoing, unanswered, muted, held, markAnswered, minimise, finishOutgoing, failure, state, ringing, dialling, connected, ended, busy, start, stop, call, answer, hangup, setMuted, setHeld, dtmf }
 })

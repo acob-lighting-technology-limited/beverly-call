@@ -16,7 +16,7 @@ import { hm } from '../time.js'
 interface CustomerCtx { id: string; name: string; meter: string; area: string; balance: number | null }
 const ctxCache = new Map<string, { at: number; found: CustomerCtx | null }>()
 
-interface CallRow { id: string; caller_number: string; started_at: Date; language: string; customer_ref: string | null; meter_number: string | null; customer_name: string | null; agent_crm_id: string | null; direction?: 'inbound' | 'outbound'; queue?: string }
+interface CallRow { id: string; caller_number: string; started_at: Date; language: string; customer_ref: string | null; meter_number: string | null; customer_name: string | null; agent_crm_id: string | null; direction?: 'inbound' | 'outbound'; queue?: string; answered_at?: Date | null }
 
 /** Live call state, notes, transfer, wrap-up and the browser softphone token. Only the call's own agent may act on it. */
 export const callRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): FastifyPluginAsync => async (app) => {
@@ -80,7 +80,7 @@ export const callRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): F
   app.get('/calls/active', { preHandler: agent }, async (req): Promise<ActiveCall | null> => {
     const me = req.session!.user
     const r = await pool.query<CallRow>(
-      `select id, caller_number, started_at, language, customer_ref, meter_number, customer_name, agent_crm_id, direction, queue
+      `select id, caller_number, started_at, language, customer_ref, meter_number, customer_name, agent_crm_id, direction, queue, answered_at
        from call_centre.calls where agent_crm_id = $1 and ended_at is null order by started_at desc limit 1`, [me.id])
     const call = r.rows[0]
     if (!call) return null
@@ -120,6 +120,8 @@ export const callRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): F
       id: call.id, name: call.customer_name ?? (await contactNames(pool, [call.caller_number])).get(phoneTail(call.caller_number)) ?? call.caller_number, number: call.caller_number, startedAt: call.started_at.toISOString(),
       language: languageSchema.catch('en').parse(call.language), customer, openTickets: Number(tickets.rows[0]?.n ?? 0),
       outage: hit ? `${hit.message} until ${hit.until}` : null, direction: call.direction ?? 'inbound', recorded: call.queue !== 'dequeue',
+      // An outgoing record is opened with answered_at equal to started_at; a later time is the real pick-up.
+      answeredAt: call.direction === 'outbound' && call.answered_at && call.answered_at > call.started_at ? call.answered_at.toISOString() : null,
     }
   })
 

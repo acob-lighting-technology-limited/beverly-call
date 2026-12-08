@@ -3,6 +3,7 @@ import RingtonePicker from '@/components/panels/RingtonePicker.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { INTERFACE_LOCALES, LANGUAGE_NAMES } from '@beverly-call/shared'
 import { usePresence } from '@/stores/presence'
+import Icon from '@/components/Icon.vue'
 import SidePanel from '@/components/SidePanel.vue'
 import { disablePush, enablePush, installState, promptInstall, pushStatus, type PushStatus } from '@/lib/pwa'
 import { useSession } from '@/stores/session'
@@ -107,6 +108,9 @@ function setSounds(v: boolean): void { s.p.sounds = v; try { localStorage.setIte
     <label class="sw"><span>System alerts</span><input :checked="!s.p.mute.sys" type="checkbox" @change="s.p.mute.sys = !($event.target as HTMLInputElement).checked" /></label>
     <label class="sw"><span>Push alerts on this device</span><input :checked="push === 'on'" :disabled="pushLocked || busy" type="checkbox" @change="togglePush(($event.target as HTMLInputElement).checked)" /></label>
     <p role="status" style="color: var(--mut); font-size: 12px; margin: 4px 0">{{ pushNote || pushHelp }}</p>
+
+    <h3>Keyboard</h3>
+    <button class="mi" @click="ui.open('shortcuts')"><Icon name="keys" />Shortcuts</button>
 
     <h3>App</h3>
     <p style="color: var(--mut); font-size: 12px; margin: 0 0 8px">{{ installHelp }}</p>

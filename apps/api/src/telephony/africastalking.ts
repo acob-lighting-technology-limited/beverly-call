@@ -9,7 +9,9 @@ import { secretFrom, secretMatches, type CallAction, type CallEvent, type Carrie
 /** Africa's Talking: form-encoded callbacks in, XML replies out, REST for SMS, calls and WebRTC tokens. */
 const rawEvent = z.object({
   sessionId: z.string().min(1),
-  isActive: z.enum(['0', '1']),
+  // Event notifications carry a call state and may leave out isActive.
+  isActive: z.enum(['0', '1']).optional(),
+  callSessionState: z.string().max(32).optional().catch(undefined),
   direction: z.preprocess((v) => (typeof v === 'string' ? v.toLowerCase() : v), z.enum(['inbound', 'outbound']).default('inbound')),
   // A browser softphone appears here as <username>.<clientName>, longer than a phone number.
   callerNumber: z.string().min(3).max(80),
@@ -34,11 +36,13 @@ export function parseCallEvent(body: unknown, username?: string): CallEvent | nu
   const p = rawEvent.safeParse(body)
   if (!p.success) return null
   const e = p.data
+  const answered = /^(bridged|answered)$/i.test(e.callSessionState ?? '') && e.isActive !== '0'
+  if (e.isActive === undefined && !answered) return null
   const prefix = username ? `${username}.` : null
   const fromClient = prefix && e.callerNumber.toLowerCase().startsWith(prefix.toLowerCase()) ? e.callerNumber.slice(prefix.length) : undefined
   return {
     ...(fromClient ? { fromClient, dialledNumber: e.clientDialedNumber } : {}),
-    sessionId: e.sessionId, active: e.isActive === '1', direction: e.direction, callerNumber: e.callerNumber,
+    sessionId: e.sessionId, active: e.isActive !== '0', ...(answered ? { answered } : {}), direction: e.direction, callerNumber: e.callerNumber,
     durationSeconds: e.durationInSeconds, recordingUrl: e.recordingUrl, dtmfDigits: e.dtmfDigits, costNgn: parseAmount(e.amount),
     hangupCause: e.hangupCause || undefined, talkSeconds: e.dialDurationInSeconds,
   }

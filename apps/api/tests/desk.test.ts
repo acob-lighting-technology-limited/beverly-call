@@ -126,6 +126,17 @@ describe('callbacks', () => {
     expect(moved.json).toMatchObject({ lastOutcome: 'Line busy', note: 'after 4pm' })
   })
 
+  it('starts timing an outgoing call when the carrier says the person picked up', async () => {
+    const a = await h.as('agent1@x.test')
+    await h.send('PUT', '/api/presence', a, { status: 'available', languages: ['en'] })
+    const placed = await h.send('POST', '/api/calls/dial', a, { phone: '09025550121' })
+    expect((await h.get('/api/calls/active', a)).json.answeredAt).toBeNull()
+    await h.pool.query(`update call_centre.calls set at_session_id = 'live-1' where id = $1`, [placed.json.callId])
+    const r = await hook(h, '/api/webhooks/at/voice', { sessionId: 'live-1', callSessionState: 'Bridged', callerNumber: '+2349025550121' })
+    expect(r.statusCode).toBe(200)
+    expect((await h.get('/api/calls/active', a)).json.answeredAt).toEqual(expect.any(String))
+  })
+
   it('calendar counts callbacks per day', async () => {
     const a = await h.as('agent1@x.test')
     await h.send('POST', '/api/callbacks', a, { phone: '0902 555 0121', minutes: 0 })

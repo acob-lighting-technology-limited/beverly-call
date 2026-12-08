@@ -24,7 +24,7 @@ const isAdmin = computed(() => current.value === 'admin')
 const adminGroup = computed(() => adminGroupOf(adminSection(route.params.section).id).id)
 const groupIdx = computed(() => GROUPS.findIndex((g) => current.value && g.screens.includes(current.value)))
 const groups = computed(() => GROUPS.map((g, i) => ({ ...g, i, reachable: g.screens.filter((s) => session.screens.includes(s)) })).filter((g) => g.reachable.length))
-const subnav = computed(() => (!isAdmin.value && groupIdx.value > 0 ? GROUPS[groupIdx.value]!.screens.filter((s) => session.screens.includes(s)) : []))
+const subnav = computed(() => (!isAdmin.value && groupIdx.value >= 0 ? GROUPS[groupIdx.value]!.screens.filter((s) => session.screens.includes(s)) : []))
 /** Agents have only their own cases under Monitor, so the tab says so. */
 const navLabel = (i: number): string => (session.role === 'agent' && GROUPS[i]?.label === 'Monitor' ? 'Cases' : groupLabel(settings.p.lang, i))
 const mark = useBrandMark(true)

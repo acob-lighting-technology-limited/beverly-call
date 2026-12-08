@@ -9,6 +9,9 @@ import { hms } from '@/lib/format'
 import { usePresence } from '@/stores/presence'
 import { useSession } from '@/stores/session'
 import { useSoftphone } from '@/stores/softphone'
+import { useUi } from '@/stores/ui'
+import { askToNotify, canFloat, keepOnTop, notifyPermission, openFloat, setKeepOnTop } from '@/lib/call-alerts'
+import { ref } from 'vue'
 
 const presence = usePresence()
 const session = useSession()
@@ -19,6 +22,21 @@ const OPTIONS: { id: SelfPresenceStatus; label: string; icon: string }[] = [
   { id: 'break', label: 'Break', icon: 'wait' },
   { id: 'away', label: 'Away', icon: 'moon' },
 ]
+const ui = useUi()
+const onTop = ref(keepOnTop())
+function setOnTop(on: boolean): void { onTop.value = on; setKeepOnTop(on); if (on) void openFloat(softphone).catch(() => undefined) }
+
+async function pick(id: SelfPresenceStatus): Promise<void> {
+  if (id === 'available' && session.takesCalls) {
+    // Both need this click: asking to notify, and opening the window that stays over other programs.
+    if (notifyPermission() === 'default') void askToNotify()
+    if (canFloat() && keepOnTop()) void openFloat(softphone).catch(() => undefined)
+  }
+  const changed = presence.choice !== id
+  await presence.set(id)
+  // Going on Break or Away leads into the handover: what is still waiting, then a note.
+  if (changed && id !== 'available') ui.open('handover')
+}
 const isAdmin = computed(() => session.user?.role === 'admin')
 const hint = computed(() => {
   if (presence.locked) return presence.status === 'busy' ? 'You are on a call. Your status unlocks after wrap-up.' : 'In wrap-up. Finish the call notes to take the next call.'
@@ -33,12 +51,13 @@ const hint = computed(() => {
 <template>
   <div class="stp">
     <div class="stp-grid" role="radiogroup" aria-label="Your status">
-      <button v-for="o in OPTIONS" :key="o.id" type="button" role="radio" class="stp-opt" :class="[o.id, { on: presence.choice === o.id }]" :aria-checked="presence.choice === o.id" :disabled="presence.locked" @click="presence.set(o.id)">
+      <button v-for="o in OPTIONS" :key="o.id" type="button" role="radio" class="stp-opt" :class="[o.id, { on: presence.choice === o.id }]" :aria-checked="presence.choice === o.id" :disabled="presence.locked" @click="pick(o.id)">
         <span class="stp-ic"><Icon :name="o.icon" /></span>
         <span class="stp-label">{{ o.label }}</span>
       </button>
     </div>
     <label v-if="isAdmin" class="sw"><span>Take calls</span><input type="checkbox" :checked="session.adminTakesCalls" :disabled="presence.locked" @change="session.setTakeCalls(($event.target as HTMLInputElement).checked)" /></label>
+    <label v-if="session.takesCalls && canFloat()" class="sw"><span>Call window on top</span><input type="checkbox" :checked="onTop" @change="setOnTop(($event.target as HTMLInputElement).checked)" /></label>
     <p class="stp-hint" role="status" aria-live="polite">{{ hint }}</p>
   </div>
 </template>

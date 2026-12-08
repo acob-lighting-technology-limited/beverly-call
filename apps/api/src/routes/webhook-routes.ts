@@ -138,8 +138,11 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
    */
   async function softphoneCall(ev: CallEvent): Promise<CallAction> {
     if (!ev.active) {
-      // The call stays open for wrap-up; only the carrier's cost is recorded here.
-      await pool.query('update call_centre.calls set cost_ngn = coalesce($2, cost_ngn) where at_session_id = $1', [ev.sessionId, ev.costNgn ?? null])
+      // The call stays open for wrap-up; the carrier's cost and how long they talked are recorded here.
+      await pool.query(
+        `update call_centre.calls set cost_ngn = coalesce($2, cost_ngn),
+           answered_at = case when $3::int > 0 and (answered_at is null or answered_at <= started_at) then greatest(started_at, now() - make_interval(secs => $3::int)) else answered_at end
+         where at_session_id = $1`, [ev.sessionId, ev.costNgn ?? null, ev.talkSeconds ?? 0])
       return NOTHING
     }
     // The agent asked for the next caller on hold: bridge them from the carrier's queue.
@@ -171,6 +174,14 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     const answer = async (a: CallAction) => { const r = await wh.reply(a, ev); return reply.type(r.contentType).send(r.body) }
     await pool.query(`insert into call_centre.webhook_heartbeat (provider, last_seen) values ($1, now())
                       on conflict (provider) do update set last_seen = now()`, [wh.heartbeatName])
+
+    // The other person picked up: note when, for the agent's screen to start timing.
+    if (ev.answered) {
+      await pool.query(
+        `update call_centre.calls set answered_at = clock_timestamp() where at_session_id = $1 and direction = 'outbound' and ended_at is null
+           and (answered_at is null or answered_at <= started_at)`, [ev.sessionId])
+      return answer(NOTHING)
+    }
 
     // Recordings of softphone calls are saved below like any other; routing is not.
     if (ev.fromClient && (ev.active || !ev.recordingUrl)) return answer(await softphoneCall(ev))

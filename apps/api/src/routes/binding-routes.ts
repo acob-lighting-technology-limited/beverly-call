@@ -73,7 +73,7 @@ export const bindingRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps)
     if (!ids.length) return reply.code(409).send({ error: 'This number is already bound or waiting for approval for those meters' })
     await auditAs(pool, req, 'binding.request', 'customer', d.customerId, { meters: d.meters.length, checks: d.checks })
     for (const lead of ((await leadIdsFromDb(pool)) ?? []).filter((x) => x !== me.id)) {
-      await notify(pool, send, { userId: lead, category: 'sys', tone: 'vi', title: 'A number binding needs approval', body: `Requested by ${me.name}`, link: '/cust' })
+      await notify(pool, send, { userId: lead, category: 'sys', tone: 'vi', title: 'A number binding needs approval', body: `Requested by ${me.name}`, link: '/bind' })
     }
     const rows = await pool.query<Row>(`${SELECT} where b.id = any($1::uuid[]) order by b.created_at`, [ids])
     return reply.code(201).send(rows.rows.map((r) => toBinding(r, null)))
@@ -99,7 +99,7 @@ export const bindingRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps)
     const cur = (await pool.query<Row>(`${SELECT} where b.id = $1`, [req.params.id])).rows[0]
     if (!cur) return reply.code(404).send({ error: 'Binding not found' })
     const tell = async (title: string): Promise<void> => {
-      if (cur.requested_by !== me.id) await notify(pool, send, { userId: cur.requested_by, category: 'sys', tone: body.data.approve ? 'ok' : 'ye', title, body: cur.customer_name ?? cur.meter_sn, link: '/cust' })
+      if (cur.requested_by !== me.id) await notify(pool, send, { userId: cur.requested_by, category: 'sys', tone: body.data.approve ? 'ok' : 'ye', title, body: cur.customer_name ?? cur.meter_sn, link: '/bind' })
     }
     // Taking a bound number away again: the number stops identifying this customer. A phone already written to the CRM stays there.
     if (!body.data.approve && cur.status === 'applied') {

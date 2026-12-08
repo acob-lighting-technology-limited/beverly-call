@@ -474,6 +474,15 @@ Call back later|Pè padà tó bá yá|Kira daga baya|Kpọghachi ma emechaa
 A number binding needs approval|Ìsopọ̀ nọ́ḿbà nílò ìfọwọ́sí|Haɗa lamba yana jiran amincewa|Njikọ nọmba chọrọ nkwado
 Number removed|A ti yọ nọ́ḿbà kúrò|An cire lambar|Ewepụrụ nọmba
 Not connected|Kò sopọ̀|Ba a haɗa ba|Ejikọghị
+Number bindings|Ìsopọ̀ nọ́ḿbà|Haɗa lambobi|Njikọ nọmba
+Before your break|Kí o tó lọ sinmi|Kafin hutunka|Tupu ezumike gị
+Before you go|Kí o tó lọ|Kafin ka tafi|Tupu ị laa
+Callbacks due|Ìpè padà tó yẹ|Kiran dawowa da ake jira|Nkpọghachi ruru
+Missed calls today|Ìpè tí a pàdánù lónìí|Kiran da aka rasa yau|Oku efuru taa
+Number bindings waiting|Ìsopọ̀ nọ́ḿbà tó ń dúró|Haɗa lambobi da ke jira|Njikọ nọmba na-eche
+Leave a handover note below|Kọ àkọsílẹ̀ ìfàléni sí ìsàlẹ̀|Bar bayanin mika aiki a ƙasa|Dee ndetu nnyefe n'okpuru
+Skip|Fò ó|Tsallake|Wụfee
+Call window on top|Fèrèsé ìpè lókè|Tagar kira a sama|Windo oku n'elu
 Save|Fi pamọ́|Ajiye|Chekwaa
 Open cases|Àwọn ọ̀ràn tó ṣí|Matsalolin da ke buɗe|Okwu mepere emepe
 Customer|Oníbàárà|Abokin ciniki|Onye ahịa

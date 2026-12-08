@@ -16,10 +16,11 @@ const CHECK_NAMES = { meter: 'Meter number', name: 'Full name', lastPurchase: 'L
 const confirmed = (b: PhoneBinding): string => (Object.keys(CHECK_NAMES) as (keyof typeof CHECK_NAMES)[]).filter((k) => b.checks[k]).map((k) => CHECK_NAMES[k]).join(', ')
 const toast = useToast()
 const rows = ref<PhoneBinding[]>([])
+const loaded = ref(false)
 const busy = ref('')
 const canDecide = computed(() => session.role === 'supervisor' || session.role === 'admin')
 
-async function load(): Promise<void> { try { rows.value = await api<PhoneBinding[]>('/bindings') } catch { rows.value = [] } }
+async function load(): Promise<void> { try { rows.value = await api<PhoneBinding[]>('/bindings') } catch { rows.value = [] } loaded.value = true }
 async function decide(b: PhoneBinding, approve: boolean): Promise<void> {
   busy.value = b.id
   try {
@@ -40,7 +41,6 @@ defineExpose({ load })
 
 <template>
   <div v-if="shown.length" class="bp" aria-label="Number binding requests">
-    <h2>Number binding</h2>
     <div v-for="b in shown" :key="b.id" class="bp-r">
       <div><b translate="no">{{ show(b.phone) }}</b> → {{ b.customerName || 'Customer' }} · {{ b.meter }}<template v-if="b.label"> · {{ b.label }}</template>
         <span class="bp-s">Requested by {{ b.requestedByName }} · {{ shortDate(b.createdAt) }}<template v-if="b.crmResult"> · CRM: {{ b.crmResult === 'primary' ? 'phone set' : 'added as extra number' }}</template></span>
@@ -53,12 +53,13 @@ defineExpose({ load })
       <span v-else class="bp-t" :data-s="b.status">{{ b.status === 'applied' ? 'Bound' : b.status }}</span>
     </div>
   </div>
+  <p v-else-if="loaded" class="bp bp-s">No number binding requests yet.</p>
 </template>
 
 <style>
 .bp { margin: 12px 0; padding: 12px 14px; border-radius: 18px; background: var(--card); }
-.bp h2 { margin: 0 0 6px; font-size: 15px; font-weight: 400; }
 .bp-r { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px dotted var(--line); font-size: 14px; }
+.bp-r:first-child { border-top: 0; }
 .bp-r > div { flex: 1; min-width: 0; } .bp-s { display: block; font-size: 12px; color: var(--mut); }
 .bp-t { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--panel); text-transform: capitalize; }
 </style>

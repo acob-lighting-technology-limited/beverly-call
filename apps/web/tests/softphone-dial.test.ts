@@ -69,12 +69,22 @@ describe('the outgoing call screen state', () => {
     expect(phone.outgoing!.stage).toBe('ringing')
     events.callaccepted!()
     expect(phone.outgoing!.stage).toBe('open')
-    phone.theyAnswered()
+    phone.markAnswered()
     expect(phone.outgoing!.stage).toBe('answered')
     events.hangup!()
     expect(phone.outgoing).toBeNull()
     expect(phone.unanswered).toBe(false)
     expect(phone.ended).toBe(1)
+  })
+
+  it('marks the call answered by itself when the server says the carrier connected them', async () => {
+    const phone = await ready()
+    phone.call('08162300002')
+    events.callaccepted!()
+    api.mockImplementation(async () => ({ answeredAt: new Date().toISOString() }) as never)
+    await vi.advanceTimersByTimeAsync(1600)
+    expect(phone.outgoing!.stage).toBe('answered')
+    api.mockImplementation(async () => ({ token: 't' }))
   })
 
   it('stays on screen as ended when the line closes before anyone answered', async () => {

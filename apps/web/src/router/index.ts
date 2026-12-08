@@ -20,6 +20,7 @@ export const router = createRouter({
     screen('tix', () => import('../views/TicketsView.vue')),
     screen('cases', () => import('../views/CasesView.vue')),
     screen('cust', () => import('../views/CustomersView.vue')),
+    screen('bind', () => import('../views/BindingsView.vue')),
     screen('wall', () => import('../views/WallView.vue')),
     screen('rec', () => import('../views/RecordingsView.vue')),
     screen('rep', () => import('../views/ReportsView.vue')),

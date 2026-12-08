@@ -25,6 +25,9 @@ const keypad = ref(false)
 const dialled = ref('')
 const box = ref<HTMLElement>()
 
+/* Picked up: the call screen takes over, with the timer running. */
+watch(() => out.value?.stage, (s) => { if (s === 'answered' && !out.value?.minimised) void router.push('/call') })
+
 watch(() => out.value?.startedAt, async (at) => {
   call.value = null; keypad.value = false; dialled.value = ''
   if (!at) return
@@ -62,7 +65,6 @@ function again(): void { if (out.value && !phone.call(out.value.number)) toast.s
         <span v-if="call.openTickets" class="w"><Icon name="flag" />{{ call.openTickets === 1 ? 'Open ticket' : `${call.openTickets} open tickets` }}</span>
         <span v-if="call.outage" class="w"><Icon name="alert" />{{ call.outage }}</span>
       </div>
-      <button v-if="out.stage === 'open'" class="y" @click="phone.theyAnswered(); router.push('/call')">They answered</button>
     </div>
 
     <div class="bottom">
