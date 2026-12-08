@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify'
-import { CALL_ALERT } from '@beverly-call/shared'
+import { CALL_ALERT, callBackSchema } from '@beverly-call/shared'
 import type { AppDeps } from '../app.js'
 import { parseRating, type CallAction, type CallEvent } from '../telephony/carrier.js'
 import { createCarrier, webhookSecret } from '../telephony/index.js'
@@ -11,7 +11,8 @@ import { agentsOnShift } from '../shifts/store.js'
 import { notify, webPushSender } from '../notify/notify.js'
 import { LINE_CLOSED } from '../telephony/carrier.js'
 
-interface CallRow { id: string; queue: string; agent_crm_id: string | null; language: string }
+interface CallRow { id: string; queue: string; agent_crm_id: string | null; language: string; turned_away?: boolean }
+const TURNED_AWAY = 'Not answered, added to callbacks'
 interface PresenceRow { agent_crm_id: string; client_name: string; status: string; languages: string[]; skills: string[]; idle_since: Date; last_seen: Date }
 
 const NOTHING: CallAction = { kind: 'nothing' }
@@ -53,6 +54,34 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     await pool.query(`update call_centre.calls set queue = 'general', disposition = 'no_agent', ended_at = coalesce(ended_at, now()) where id = $1`, [call.id])
     await notify(pool, send, { category: 'cb', tone: 'ye', title: 'Callback created: no agent was free', body: ev.callerNumber, link: '/cb' })
     return wh.canHold ? { kind: 'voicemail', callbackUrl: url('voicemail=1'), language } : { kind: 'no_agent', language }
+  }
+
+  /** Agents who may be offered a call now. When the admin enforces shifts, only those on shift. */
+  async function agentsToOffer(): Promise<Candidate[]> {
+    const p = await pool.query<PresenceRow>('select agent_crm_id, client_name, status, languages, skills, idle_since, last_seen from call_centre.agent_presence')
+    const cands: Candidate[] = p.rows.map((x) => ({ agentId: x.agent_crm_id, clientName: x.client_name, status: x.status, languages: x.languages, skills: x.skills, idleSinceMs: x.idle_since.getTime(), lastSeenMs: x.last_seen.getTime() }))
+    const { onShift } = await agentsOnShift(pool, cands.map((c) => c.agentId))
+    return cands.filter((c) => onShift.has(c.agentId))
+  }
+
+  /**
+   * Decided before the call is answered, while it still costs nothing: if the admin's setting says so, refuse it and
+   * leave a callback instead. The language is not known yet, so any free agent counts.
+   */
+  async function turnAway(ev: CallEvent, call: CallRow): Promise<CallAction | null> {
+    const s = await pool.query<{ value: unknown }>(`select value from call_centre.settings where key = 'call_back'`)
+    const setting = callBackSchema.safeParse(s.rows[0]?.value)
+    const mode = setting.success ? setting.data.mode : 'off'
+    if (mode === 'off') return null
+    if (mode === 'no_agent') {
+      const free = await agentsToOffer()
+      if (Object.values(LANGUAGE_DIGITS).some((l) => pickAgent(free, l, Date.now()))) return null
+    }
+    await addCallback(call, ev.callerNumber, call.language, mode === 'always' ? 'Call back requested' : 'No agent available')
+    await pool.query(`update call_centre.calls set queue = 'general', disposition = 'no_agent', ended_at = coalesce(ended_at, now()) where id = $1`, [call.id])
+    await pool.query(`insert into call_centre.call_notes (call_id, author_crm_id, author_name, body) values ($1, 'system', 'Phone network', $2)`, [call.id, TURNED_AWAY])
+    await notify(pool, send, { category: 'cb', tone: 'ye', title: 'Someone to call back', body: ev.callerNumber, link: '/cb' })
+    return { kind: 'reject' }
   }
 
   async function saveRecording(ev: CallEvent, callId: string): Promise<void> {
@@ -112,11 +141,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     if (call.queue === 'waiting' || call.queue === 'dequeue') return NOTHING   // already on hold
     const language = (lang ?? call.language) as Lang
 
-    const p = await pool.query<PresenceRow>('select agent_crm_id, client_name, status, languages, skills, idle_since, last_seen from call_centre.agent_presence')
-    const cands: Candidate[] = p.rows.map((x) => ({ agentId: x.agent_crm_id, clientName: x.client_name, status: x.status, languages: x.languages, skills: x.skills, idleSinceMs: x.idle_since.getTime(), lastSeenMs: x.last_seen.getTime() }))
-    // When the admin enforces shifts, only agents on shift are offered the call.
-    const { onShift } = await agentsOnShift(pool, cands.map((c) => c.agentId))
-    const working = cands.filter((c) => onShift.has(c.agentId) && !tried.includes(c.agentId))
+    const working = (await agentsToOffer()).filter((c) => !tried.includes(c.agentId))
     const agent = pickAgent(working, language, Date.now())
 
     if (!agent) {
@@ -205,10 +230,12 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     // Recordings of softphone calls are saved below like any other; routing is not.
     if (ev.fromClient && (ev.active || !ev.recordingUrl)) return answer(await softphoneCall(ev))
 
-    await pool.query(
+    const created = await pool.query(
       `insert into call_centre.calls (at_session_id, direction, caller_number, queue) values ($1,$2,$3,'ivr') on conflict (at_session_id) do nothing`,
       [ev.sessionId, ev.direction, ev.callerNumber])
-    const c = await pool.query<CallRow>('select id, queue, agent_crm_id, language from call_centre.calls where at_session_id = $1', [ev.sessionId])
+    const c = await pool.query<CallRow>(`select id, queue, agent_crm_id, language,
+         exists (select 1 from call_centre.call_notes n where n.call_id = calls.id and n.body = $2) as turned_away
+       from call_centre.calls where at_session_id = $1`, [ev.sessionId, TURNED_AWAY])
     const call = c.rows[0]
     if (!call) return reply.code(500).send({ error: 'Call not recorded' })
 
@@ -219,7 +246,10 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
       if (q.missed) return answer(await missed(ev, call, q.missed, (q.tried ?? q.missed).split(',')))
       if (q.queued) return answer(call.queue === 'waiting' ? await noAgent(ev, call, call.language as Lang) : NOTHING)
       if (ev.direction === 'outbound') return answer(await platformCall(ev, call))
-      return answer(await route(ev, call, Number(q.nokey) || 0))
+      // The carrier asking again about a call already refused must not start the menu.
+      if (call.turned_away) return answer({ kind: 'reject' })
+      const refused = created.rowCount ? await turnAway(ev, call) : null
+      return answer(refused ?? await route(ev, call, Number(q.nokey) || 0))
     }
 
     if (ev.fromClient) await lineClosed(ev)

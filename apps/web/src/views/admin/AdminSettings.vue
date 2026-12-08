@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** Desk settings an admin tunes for agents: alert limits, outages, saved replies, phone line. Used by: AdminView. */
 import { computed, ref, watch } from 'vue'
-import type { AlertLimits, Outage } from '@beverly-call/shared'
+import type { AlertLimits, CallBackMode, Outage } from '@beverly-call/shared'
 import Icon from '@/components/Icon.vue'
 import StateBanner from '@/components/StateBanner.vue'
 import { api } from '@/lib/api'
@@ -19,6 +19,15 @@ const limitsRes = useResource(() => api<AlertLimits>('/admin/settings/alert_limi
 const outagesRes = useResource(() => api<Outage[]>('/admin/settings/outages'))
 const repliesRes = useResource(() => api<string[]>('/admin/settings/saved_replies'))
 
+const callBackRes = useResource(() => api<{ mode: CallBackMode }>('/admin/settings/call_back'))
+const callBack = ref<CallBackMode>('off')
+watch(() => callBackRes.data.value, (v) => { if (v) callBack.value = v.mode }, { immediate: true })
+const CALL_BACK_HINT: Record<CallBackMode, string> = {
+  off: 'Every call is answered: menu first, then an agent.',
+  no_agent: 'When no agent is free, the call is not answered and goes to Callbacks.',
+  always: 'No call is answered. Every caller goes to Callbacks.',
+}
+const saveCallBack = (): Promise<void> => save('call_back', { mode: callBack.value }, 'Call back setting')
 const limits = ref<AlertLimits | null>(null)
 const outages = ref<Outage[]>([])
 const replies = ref<string[]>([])
@@ -75,7 +84,11 @@ async function saveLimits(): Promise<void> {
         <div v-if="canEdit" class="btns"><button aria-label="Add reply" @click="addReply"><Icon name="plus" /></button><button class="y" aria-label="Save replies" @click="save('saved_replies', replies.filter(Boolean), 'Saved replies')"><Icon name="check" /></button></div></div>
 
       <div class="c s6"><div class="hd"><Icon name="phone" /><b>Phone line</b></div>
-        <div class="row"><span>Virtual number</span><span>{{ number.data.value?.virtualNumber ?? 'Not set' }}</span></div></div>
+        <div class="row"><span>Virtual number</span><span>{{ number.data.value?.virtualNumber ?? 'Not set' }}</span></div>
+        <div class="row"><label for="call-back">Call back instead of answering</label>
+          <select id="call-back" v-model="callBack" :disabled="!canEdit || !callBackRes.data.value" @change="saveCallBack">
+            <option value="off">Off</option><option value="no_agent">When no agent is free</option><option value="always">Always</option></select></div>
+        <p class="adm-sub">{{ CALL_BACK_HINT[callBack] }}</p></div>
     </div>
   </div>
 </template>

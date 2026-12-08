@@ -208,3 +208,34 @@ describe('rating replies by SMS', () => {
     return a
   }
 })
+
+describe('call back instead of answering', () => {
+  const setMode = (mode: string) => h.pool.query(`insert into call_centre.settings (key, value, updated_by) values ('call_back', $1, '${A1}') on conflict (key) do update set value = excluded.value`, [JSON.stringify({ mode })])
+  const callbacks = async () => (await h.pool.query<{ reason: string }>('select reason from call_centre.callbacks')).rows
+
+  it('refuses the call unanswered and leaves one callback, also when the carrier asks twice', async () => {
+    await agentOnline('agent1@x.test')
+    await setMode('always')
+    expect((await hook(h, VOICE, ev())).body).toContain('<Reject/>')
+    expect((await hook(h, VOICE, ev())).body).toContain('<Reject/>')
+    await hook(h, VOICE, ev({ isActive: '0' }))
+    expect(await callbacks()).toEqual([{ reason: 'Call back requested' }])
+    expect((await h.pool.query<{ status: string }>('select status from call_centre.agent_presence')).rows[0]!.status).toBe('available')
+  })
+
+  it('only when nobody is free: answers while an agent is, refuses once none is', async () => {
+    await agentOnline('agent1@x.test', ['ha'])
+    await setMode('no_agent')
+    expect((await hook(h, VOICE, ev())).body).toContain('GetDigits')
+    await h.pool.query(`update call_centre.agent_presence set status = 'busy'`)
+    expect((await hook(h, VOICE, ev({ sessionId: 'S2' }))).body).toContain('<Reject/>')
+    expect(await callbacks()).toEqual([{ reason: 'No agent available' }])
+  })
+
+  it('does not cut off a call already being answered when the setting changes', async () => {
+    await agentOnline('agent1@x.test')
+    await hook(h, VOICE, ev())
+    await setMode('always')
+    expect((await hook(h, VOICE, ev({ dtmfDigits: '1' }))).body).toContain('<Dial ')
+  })
+})
