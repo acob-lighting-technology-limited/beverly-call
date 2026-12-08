@@ -57,6 +57,7 @@ watch(() => session.user?.id, (id) => {
   if (id) { inbox.start(session.user?.role); void presence.start() } else { inbox.stop(); presence.stop() }
 }, { immediate: true })
 watch(() => softphone.failure, (m) => { if (m) toast.show(m) })
+watch(() => softphone.audioWarning, (m) => { if (m) toast.show(m) })
 /* Tell the server at once when the browser phone comes up or drops, so calls are only sent where they can ring. */
 watch(() => softphone.state, (s) => { if (session.takesCalls && (s === 'ready' || s === 'unavailable')) void presence.beat() })
 /* Agents, supervisors and admins who switched it on take calls in the browser. */

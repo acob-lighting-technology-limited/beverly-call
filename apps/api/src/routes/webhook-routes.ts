@@ -99,8 +99,14 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
 
   async function route(ev: CallEvent, call: CallRow, noKey = 0, tried: string[] = []): Promise<CallAction> {
     // No key heard in time: connect in English rather than hang up. Some phone networks never deliver the key press.
-    const lang = (ev.dtmfDigits ? LANGUAGE_DIGITS[ev.dtmfDigits.trim()] : undefined) ?? (noKey >= 2 && call.queue === 'ivr' ? 'en' : undefined)
-    if (call.queue === 'ivr' && !lang) return { kind: 'language_menu', callbackUrl: menuUrl(), fallbackUrl: `${menuUrl()}&nokey=${noKey + 1}` }
+    // Take the first number key: some networks send it with a '#' or twice.
+    const key = ev.dtmfDigits?.replace(/\D/g, '').charAt(0)
+    const lang = (key ? LANGUAGE_DIGITS[key] : undefined) ?? (noKey >= 2 && call.queue === 'ivr' ? 'en' : undefined)
+    if (call.queue === 'ivr' && !lang) {
+      // Both addresses count the try: a timeout may come back through either, and must still end in a connection.
+      const next = `${menuUrl()}&nokey=${noKey + 1}`
+      return { kind: 'language_menu', callbackUrl: next, fallbackUrl: next }
+    }
     if (lang && call.queue === 'ivr') await pool.query(`update call_centre.calls set language = $2, queue = 'general' where id = $1`, [call.id, lang])
     if (call.agent_crm_id) return NOTHING           // already routed: duplicate event
     if (call.queue === 'waiting' || call.queue === 'dequeue') return NOTHING   // already on hold
@@ -130,7 +136,9 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     await pool.query('update call_centre.calls set agent_crm_id = $2, answered_at = now() where id = $1', [call.id, agent.agentId])
     await notify(pool, send, { userId: agent.agentId, category: 'sys', tone: 'ok', title: CALL_ALERT.incoming, body: ev.callerNumber, link: '/call', urgent: true })
     const missedUrl = wh.canHold ? url(`missed=${encodeURIComponent(agent.agentId)}&tried=${encodeURIComponent([...tried, agent.agentId].join(','))}`) : undefined
-    return { kind: 'dial_agent', clientName: agent.clientName, callerId: env.AT_VIRTUAL_NUMBER, language, missedUrl }
+    return { kind: 'dial_agent', clientName: agent.clientName, callerId: env.AT_VIRTUAL_NUMBER, language, missedUrl,
+      // Without this the caller hears nothing while the agent's phone rings, and takes it that someone is there.
+      ringbackUrl: env.API_PUBLIC_URL ? `${env.API_PUBLIC_URL.replace(/\/$/, '')}/audio/ringback.wav` : undefined }
   }
 
   /** The carrier has ended a browser call: keep the cost and how long they talked, and note the end for the agent's screen. */

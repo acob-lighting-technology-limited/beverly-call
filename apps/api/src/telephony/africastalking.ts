@@ -63,15 +63,15 @@ export function renderAction(a: CallAction, username?: string, audio?: PromptAud
     const url = recordingFor(audio, key, language)
     return url ? `<Play url="${esc(url)}"/>` : `<Say>${PROMPTS[key]}</Say>`
   }
-  const ringback = (language?: LanguageCode): string => {
-    const url = recordingFor(audio, 'ringback', language)
+  const ringback = (language?: LanguageCode, fallback?: string): string => {
+    const url = recordingFor(audio, 'ringback', language) ?? fallback
     return url ? ` ringbackTone="${esc(url)}"` : ''
   }
   switch (a.kind) {
     case 'language_menu':
       return `${XML}<Response><GetDigits timeout="8" numDigits="1" callbackUrl="${esc(a.callbackUrl)}">${speak('menu')}</GetDigits>${a.fallbackUrl ? `<Redirect>${esc(a.fallbackUrl)}</Redirect>` : `<Say>${PROMPTS.noChoice}</Say>`}</Response>`
     case 'dial_agent':
-      return `${XML}<Response>${speak('hold', a.language)}<Dial phoneNumbers="${esc(username ? `${username}.${a.clientName}` : a.clientName)}" record="true"${a.callerId ? ` callerId="${esc(a.callerId)}"` : ''}${ringback(a.language)}/>${a.missedUrl ? `<Redirect>${esc(a.missedUrl)}</Redirect>` : ''}</Response>`
+      return `${XML}<Response>${speak('hold', a.language)}<Dial phoneNumbers="${esc(username ? `${username}.${a.clientName}` : a.clientName)}" record="true"${a.callerId ? ` callerId="${esc(a.callerId)}"` : ''}${ringback(a.language, a.ringbackUrl)}/>${a.missedUrl ? `<Redirect>${esc(a.missedUrl)}</Redirect>` : ''}</Response>`
     case 'queue': {
       const music = recordingFor(audio, 'queue', a.language)
       return `${XML}<Response>${speak('hold', a.language)}<Enqueue name="${esc(a.name)}" maxQueueTime="120"${music ? ` holdMusic="${esc(music)}"` : ''}/><Redirect>${esc(a.timeoutUrl)}</Redirect></Response>`

@@ -49,15 +49,16 @@ function answer(): void { phone.answer(); void router.push('/call') }
         <span v-if="call.outage" class="w"><Icon name="alert" />{{ call.outage }}</span>
       </div>
     </div>
+    <p v-if="phone.failure" class="sub" role="alert">{{ phone.failure }}</p>
     <div class="act">
       <button class="no" @click="phone.hangup()"><i><Icon name="phone" style="transform: rotate(135deg)" /></i>Decline</button>
-      <button class="yes" @click="answer"><i><Icon name="phone" /></i>Answer</button>
+      <button class="yes" :disabled="phone.answering" @click="answer"><i><Icon name="phone" /></i>{{ phone.answering ? 'Connecting…' : 'Answer' }}</button>
     </div>
   </div>
 </template>
 
 <style scoped>
-.inc { position: fixed; inset: 0; z-index: 90; display: grid; grid-template-rows: auto 1fr auto; justify-items: center; padding: max(28px, env(safe-area-inset-top)) 16px max(40px, env(safe-area-inset-bottom)); background: linear-gradient(180deg, var(--card) 35%, color-mix(in srgb, #fdd85d 24%, var(--card))); color: var(--ink); text-align: center; overflow-y: auto; outline: none; }
+.inc { position: fixed; inset: 0; z-index: 90; display: grid; grid-template-rows: auto 1fr auto auto; gap: 8px; justify-items: center; padding: max(28px, env(safe-area-inset-top)) 16px max(40px, env(safe-area-inset-bottom)); background: linear-gradient(180deg, var(--card) 35%, color-mix(in srgb, #fdd85d 24%, var(--card))); color: var(--ink); text-align: center; overflow-y: auto; outline: none; }
 .top { font-size: 14px; color: var(--mut); }
 .mid { align-self: center; display: grid; justify-items: center; gap: 8px; }
 .av { width: 128px; height: 128px; border-radius: 99px; display: grid; place-items: center; font-size: 40px; background: #fdd85d; color: #222; animation: ring 1.6s ease-out infinite; }

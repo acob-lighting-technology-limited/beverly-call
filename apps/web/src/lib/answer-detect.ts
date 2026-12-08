@@ -42,6 +42,9 @@ export function createAnswerDetector(): (sound: Sound) => boolean {
 
 let remote: MediaStream | null = null
 let installed = false
+let peer: RTCPeerConnection | null = null
+/** The phone library's latest connection, for checking the sound on it. */
+export const phonePeer = (): RTCPeerConnection | null => peer
 
 /** Keeps hold of the incoming audio of the phone library's connection. Call before it places a call. */
 export function tapRemoteAudio(): void {
@@ -51,6 +54,7 @@ export function tapRemoteAudio(): void {
   globalThis.RTCPeerConnection = class extends Native {
     constructor(config?: RTCConfiguration) {
       super(config)
+      peer = this
       this.addEventListener('track', (e) => { if (e.track.kind === 'audio') remote = e.streams[0] ?? new MediaStream([e.track]) })
     }
   }

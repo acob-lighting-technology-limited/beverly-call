@@ -67,7 +67,7 @@ describe('webhook routes on the Jambonz carrier', () => {
 
     const menu = await post(URL, { call_sid: 'J1', direction: 'inbound', from: '+2348035550142', call_status: 'trying' })
     expect(menu.headers['content-type']).toContain('application/json')
-    expect(menu.json()[0]).toMatchObject({ verb: 'gather', actionHook: `https://api.call.test/api/webhooks/jambonz/voice?secret=${WEBHOOK_SECRET}` })
+    expect(menu.json()[0]).toMatchObject({ verb: 'gather', actionHook: `https://api.call.test/api/webhooks/jambonz/voice?secret=${WEBHOOK_SECRET}&nokey=1` })
 
     const routed = await post(URL, { call_sid: 'J1', from: '+2348035550142', call_status: 'in-progress', digits: '2' })
     expect(routed.json()[1]).toMatchObject({ verb: 'dial', target: [{ type: 'user', name: `cc${A1.replace(/-/g, '')}@sip.call.test` }] })

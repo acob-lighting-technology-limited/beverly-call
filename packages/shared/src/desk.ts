@@ -340,5 +340,5 @@ export const contactSchema = z.object({
 })
 export const dialSchema = z.object({ phone: z.string().trim().min(7).max(20) })
 export type Contact = { id: string; name: string; phone: string; organisation: string | null; note: string | null; updatedAt: string }
-export const phoneReportSchema = z.object({ stage: z.enum(['call_failed', 'registration_failed', 'line_open']), code: z.string().max(40).optional(), reason: z.string().max(200).optional() })
+export const phoneReportSchema = z.object({ stage: z.enum(['call_failed', 'registration_failed', 'line_open', 'answer_failed', 'one_way_audio']), code: z.string().max(40).optional(), reason: z.string().max(200).optional() })
 export type WaitingCallers = { count: number; since: string | null }

@@ -250,11 +250,11 @@ export const callRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): F
     if (!body.success) return reply.code(400).send({ error: 'Invalid report' })
     const { stage, code, reason } = body.data
     req.log.warn({ stage, code, reason }, 'browser phone report')
-    if (stage === 'call_failed' || stage === 'line_open') {
+    if (stage === 'call_failed' || stage === 'line_open' || stage === 'answer_failed' || stage === 'one_way_audio') {
       await pool.query(
         `insert into call_centre.call_notes (call_id, author_crm_id, author_name, body)
          select id, 'system', 'Phone network', $2 from call_centre.calls where agent_crm_id = $1 and ended_at is null order by started_at desc limit 1`,
-        [req.session!.user.id, stage === 'line_open' ? `Browser line opened ${reason ?? ''}`.trim() : `Call did not go through: ${reason ?? 'no reply from the phone service'}${code ? ` (${code})` : ''}`])
+        [req.session!.user.id, stage === 'line_open' ? `Browser line opened ${reason ?? ''}`.trim() : stage === 'answer_failed' ? `Answer failed: ${reason ?? 'unknown'}` : stage === 'one_way_audio' ? `One-way audio: ${reason ?? 'unknown'}` : `Call did not go through: ${reason ?? 'no reply from the phone service'}${code ? ` (${code})` : ''}`])
     }
     return reply.code(204).send()
   })

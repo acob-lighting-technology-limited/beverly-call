@@ -171,7 +171,7 @@ const onTouchEnd = (e: TouchEvent) => { if (touchY - e.changedTouches[0]!.client
         <div class="sub" role="status">{{ phone.ringing ? 'Incoming call' : phone.state === 'ready' ? 'Incoming call. Waiting for it to ring in this browser…' : 'Incoming call, but the browser phone is not connected.' }}</div>
         <div class="ctx">
           <button class="chipb" :disabled="!phone.ringing" @click="phone.hangup()"><Icon name="phone" style="transform: rotate(135deg)" />Decline</button>
-          <button class="chipb" :disabled="!phone.ringing" @click="phone.answer()"><Icon name="phone" />Answer</button>
+          <button class="chipb" :disabled="!phone.ringing || phone.answering" @click="phone.answer()"><Icon name="phone" />{{ phone.answering ? 'Connecting…' : 'Answer' }}</button>
         </div>
       </div>
       <template v-else>
@@ -182,6 +182,7 @@ const onTouchEnd = (e: TouchEvent) => { if (touchY - e.changedTouches[0]!.client
           <div v-if="held" id="hd2">On hold</div>
           <button v-if="call.direction === 'outbound' && phone.state === 'ready' && !phone.busy && !talked" class="chipb" @click="dial"><Icon name="phone" />Call from this browser</button>
           <button v-else-if="waiting" class="chipb" @click="phone.minimise(false)"><Icon name="phone" />Show the calling screen</button>
+          <div v-else-if="phone.audioWarning" class="sub" role="alert">{{ phone.audioWarning }}</div>
           <div v-else-if="phone.failure" class="sub" role="alert">{{ phone.failure }}</div>
           <div v-else-if="phone.state === 'unavailable'" class="sub" role="status">Browser phone not connected. Reconnecting…</div>
           <div v-hover-scroll class="ctx" role="group" aria-label="Caller context">

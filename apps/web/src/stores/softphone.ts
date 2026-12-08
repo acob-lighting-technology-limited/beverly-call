@@ -2,7 +2,8 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { api } from '@/lib/api'
 import { tapPhoneService, type PhoneReply } from '@/lib/phone-tap'
-import { listenForAnswer, tapRemoteAudio } from '@/lib/answer-detect'
+import { listenForAnswer, phonePeer, tapRemoteAudio } from '@/lib/answer-detect'
+import { createAudioWatch, FAULT_TEXT, readAudio, SAMPLE_MS } from '@/lib/audio-health'
 import { startRingback, stopRingback } from '@/lib/ringtone'
 
 /** `+234…` form the carrier dials: 0803… and 234803… both become +234803…. */
@@ -21,6 +22,8 @@ const SILENCE = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+A
 
 /** The phone service must acknowledge a call within this time, or the call never left. */
 const DIAL_ACK_MS = 20_000
+/** An answered call must be on the line within this time. */
+const ANSWER_MS = 10_000
 
 /**
  * An outgoing call as the agent sees it. `open` means the phone service has opened the audio line but nobody has picked up
@@ -43,6 +46,10 @@ export const useSoftphone = defineStore('softphone', () => {
   /** Who is ringing, until answered or ended. */
   const ringing = ref<string | null>(null)
   const dialling = ref(false)
+  /** Answer was pressed and the line is not open yet. */
+  const answering = ref(false)
+  let answerTimer: ReturnType<typeof setTimeout> | undefined
+  let lastReply = ''
   const connected = ref(false)
   /** When the audio line opened: an incoming call's talk time counts from here. */
   const connectedAt = ref<number | null>(null)
@@ -67,6 +74,29 @@ export const useSoftphone = defineStore('softphone', () => {
   const failure = ref<string | null>(null)
   let ack: ReturnType<typeof setTimeout> | undefined
 
+  /** Set while only one side of the call can be heard. */
+  const audioWarning = ref<string | null>(null)
+  let health: ReturnType<typeof setInterval> | undefined
+  const stopHealth = (): void => { clearInterval(health); health = undefined; audioWarning.value = null }
+  /** Runs once two people are talking: ringing and hold are quiet on purpose. */
+  function watchHealth(): void {
+    stopHealth()
+    let watch = createAudioWatch()
+    const told = new Set<string>()
+    health = setInterval(() => {
+      const peer = phonePeer()
+      if (!peer || !connected.value) return
+      // Muted or held, silence is expected: start the count again afterwards.
+      if (muted.value || held.value) { watch = createAudioWatch(); audioWarning.value = null; return }
+      void readAudio(peer).then((s) => {
+        if (!s || !health) return
+        const fault = watch(s)
+        audioWarning.value = fault ? FAULT_TEXT[fault] : null
+        if (fault && !told.has(fault)) { told.add(fault); report('one_way_audio', { reason: fault === 'no_caller' ? 'no sound from the caller' : 'the agent microphone is silent' }) }
+      }).catch(() => undefined)
+    }, SAMPLE_MS)
+  }
+
   let stopListening: (() => void) | null = null
   let poll: ReturnType<typeof setInterval> | undefined
   const unwatch = (): void => { stopListening?.(); stopListening = null; clearInterval(poll) }
@@ -88,7 +118,7 @@ export const useSoftphone = defineStore('softphone', () => {
         .catch(() => undefined)
     }, 1500)
   }
-  function reset(): void { unwatch(); stopRingback(); clearTimeout(ack); ringing.value = null; dialling.value = false; connected.value = false; muted.value = false; held.value = false }
+  function reset(): void { unwatch(); stopHealth(); stopRingback(); clearTimeout(ack); clearTimeout(answerTimer); answering.value = false; ringing.value = null; dialling.value = false; connected.value = false; muted.value = false; held.value = false }
   const stage = (s: Outgoing['stage']): void => { if (outgoing.value) outgoing.value = { ...outgoing.value, stage: s } }
 
   /** Keeps the phone service's answer with the call, so a failure can be read afterwards in the call log. */
@@ -104,7 +134,33 @@ export const useSoftphone = defineStore('softphone', () => {
     try { client?.hangup() } catch { /* nothing to hang up */ }
     reset()
   }
+  /** The audio line is open: an answered incoming call, or an outgoing one now being connected. */
+  function lineOpened(): void {
+    clearTimeout(ack); clearTimeout(answerTimer); answering.value = false
+    ringing.value = null; dialling.value = false
+    if (!connected.value) connectedAt.value = Date.now()
+    connected.value = true
+    // A finished outgoing call still on screen is not this call.
+    const o = outgoing.value && outgoing.value.stage !== 'ended' && outgoing.value.stage !== 'failed' ? outgoing.value : null
+    if (!o && !health) watchHealth()
+    if (!o || o.stage === 'open' || o.answeredAt) return
+    report('line_open', { reason: `after ${Math.round((Date.now() - o.startedAt) / 1000)} s, ${o.stage === 'ringing' ? 'with' : 'without'} a ringing signal` })
+    stage('open')
+    watchForAnswer()
+  }
+  function answerFailed(why: string): void {
+    clearTimeout(answerTimer)
+    answering.value = false
+    failure.value = `The call could not be answered: ${why}`
+    report('answer_failed', { reason: why.slice(0, 200) })
+  }
   function heard(r: PhoneReply): void {
+    if (r.event) lastReply = r.event
+    if (answering.value) {
+      if (r.failed) answerFailed(r.reason ?? 'the phone service refused it')
+      // The library only acts on one of the ways the service says the call is up.
+      else if (r.event === 'accepted' || r.event === 'accepting' || r.event === 'webrtcup') setTimeout(() => { if (answering.value) lineOpened() }, 800)
+    }
     if (r.event === 'calling' || r.event === 'progress' || r.event === 'accepted') clearTimeout(ack)
     if (r.event === 'progress' && outgoing.value?.stage === 'calling') stage('ringing')
     if (r.failed && r.event === 'registration_failed') report('registration_failed', r)
@@ -157,15 +213,9 @@ export const useSoftphone = defineStore('softphone', () => {
       on('closed', reconnect)
       on('incomingcall', (p) => { ringing.value = p?.from ?? 'Unknown caller' })
       on('calling', () => { dialling.value = true })
-      on('callaccepted', () => {
-        clearTimeout(ack); ringing.value = null; dialling.value = false; connected.value = true
-        connectedAt.value = Date.now()
-        const o = outgoing.value
-        if (!o || o.stage === 'open' || o.answeredAt) return
-        report('line_open', { reason: `after ${Math.round((Date.now() - o.startedAt) / 1000)} s, ${o.stage === 'ringing' ? 'with' : 'without'} a ringing signal` })
-        stage('open')
-        watchForAnswer()
-      })
+      on('callaccepted', lineOpened)
+      // The caller gave up while it was ringing.
+      on('missedcall', reset)
       on('hangup', closed)
     } catch {
       if (mine === generation) reconnect()
@@ -199,7 +249,23 @@ export const useSoftphone = defineStore('softphone', () => {
     if (!opts.internal) startRingback()
     return true
   }
-  const answer = (): void => client?.answer()
+  const answer = (): void => {
+    // Pressing it twice (screen and call window) would set up the audio twice and break it.
+    if (!ringing.value || answering.value || !client) return
+    answering.value = true
+    failure.value = null
+    lastReply = ''
+    const go = (): void => {
+      if (!ringing.value) { answering.value = false; return }
+      answerTimer = setTimeout(() => answerFailed(`no connection after ${ANSWER_MS / 1000} s (last heard: ${lastReply || 'nothing'})`), ANSWER_MS)
+      try { client?.answer() } catch (e) { answerFailed(e instanceof Error ? e.message : 'the phone library failed') }
+    }
+    // The library says nothing when the microphone cannot be opened, so open it here first and say why.
+    const mic = globalThis.navigator?.mediaDevices
+    if (!mic?.getUserMedia) return go()
+    void mic.getUserMedia({ audio: true }).then((s) => { s.getTracks().forEach((t) => t.stop()); go() })
+      .catch((e: unknown) => answerFailed(`the microphone could not be opened (${e instanceof Error ? e.name : 'unknown'}). Allow it for this site and close other apps using it`))
+  }
   /** The library throws if its connection has already gone; there is nothing left to hang up then. */
   const endLine = (): void => { try { client?.hangup() } catch { /* already gone */ } }
   /** The screen is closed here and now: the phone service says nothing back about a call that has already gone. */
@@ -213,6 +279,7 @@ export const useSoftphone = defineStore('softphone', () => {
     stopListening?.()
     stopRingback()
     outgoing.value = { ...outgoing.value, stage: 'answered', answeredAt: Date.now() }
+    watchHealth()
   }
   const minimise = (v: boolean): void => { if (outgoing.value) outgoing.value = { ...outgoing.value, minimised: v } }
   /** Leaves the outgoing screen for wrap-up, hanging up first if the call is still going. */
@@ -224,5 +291,5 @@ export const useSoftphone = defineStore('softphone', () => {
     ended.value++
   }
 
-  return { outgoing, unanswered, muted, held, markAnswered, minimise, finishOutgoing, failure, state, ringing, dialling, connected, connectedAt, ended, busy, start, stop, call, answer, hangup, setMuted, setHeld, dtmf }
+  return { audioWarning, outgoing, unanswered, muted, held, markAnswered, minimise, finishOutgoing, failure, state, ringing, answering, dialling, connected, connectedAt, ended, busy, start, stop, call, answer, hangup, setMuted, setHeld, dtmf }
 })

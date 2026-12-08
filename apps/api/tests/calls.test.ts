@@ -24,10 +24,11 @@ describe('IVR and routing', () => {
     await agentOnline('agent1@x.test')
     const menu = await hook(h, VOICE, ev())
     expect(menu.body).toContain('GetDigits')
-    expect(menu.body).toContain('callbackUrl="https://api.call.test/api/webhooks/at/voice?secret=webhook-secret-1234"')
+    expect(menu.body).toContain('callbackUrl="https://api.call.test/api/webhooks/at/voice?secret=webhook-secret-1234&amp;nokey=1"')
 
     const routed = await hook(h, VOICE, ev({ dtmfDigits: '2' }))   // 2 = Hausa
     expect(routed.body).toContain(`<Dial phoneNumbers="cc${A1.replace(/-/g, '')}"`)
+    expect(routed.body).toContain('ringbackTone="https://api.call.test/audio/ringback.wav"')
     const call = (await h.pool.query<{ language: string; agent_crm_id: string; queue: string }>('select language, agent_crm_id, queue from call_centre.calls')).rows[0]!
     expect(call).toMatchObject({ language: 'ha', agent_crm_id: A1, queue: 'general' })
     // the agent is now busy and was told about the call

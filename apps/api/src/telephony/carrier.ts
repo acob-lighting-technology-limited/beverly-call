@@ -41,7 +41,7 @@ export interface SmsEvent { from: string; text: string }
 /** What the routing logic wants the carrier to do next. */
 export type CallAction =
   | { kind: 'language_menu'; callbackUrl: string; fallbackUrl?: string }
-  | { kind: 'dial_agent'; clientName: string; callerId?: string; language?: LanguageCode; missedUrl?: string }
+  | { kind: 'dial_agent'; clientName: string; callerId?: string; language?: LanguageCode; missedUrl?: string; ringbackUrl?: string }
   | { kind: 'queue'; name: string; language?: LanguageCode; timeoutUrl: string }
   | { kind: 'dequeue'; number: string; name: string }
   | { kind: 'voicemail'; callbackUrl: string; language?: LanguageCode }

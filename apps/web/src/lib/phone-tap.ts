@@ -12,8 +12,8 @@ export function readReply(raw: string): PhoneReply | null {
   let root: unknown
   try { root = JSON.parse(raw) } catch { return null }
   // The gateway closing the line: no event inside, so the library says nothing to us.
-  const top = root as { janus?: unknown; reason?: unknown } | null
-  if (top && top.janus === 'hangup') return { event: 'hangup', reason: text(top.reason), failed: false }
+  const top = root as { response?: unknown; reason?: unknown } | null
+  if (top && (top.response === 'hangup' || top.response === 'webrtcup')) return { event: top.response, reason: text(top.reason), failed: false }
   const queue: unknown[] = [root]
   while (queue.length) {
     const o = queue.shift()

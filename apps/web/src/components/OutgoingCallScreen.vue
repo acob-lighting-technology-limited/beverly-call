@@ -59,6 +59,7 @@ function again(): void { if (out.value && !phone.call(out.value.number)) toast.s
       <div id="out-name" class="nm" translate="no">{{ name }}</div>
       <div v-if="name !== number" class="sub" translate="no">{{ number }}</div>
       <div v-if="out.stage === 'failed' && phone.failure" class="err" role="alert">{{ phone.failure }}</div>
+      <div v-if="phone.audioWarning" class="err" role="alert">{{ phone.audioWarning }}</div>
       <div v-if="call" class="chips">
         <span v-if="call.customer?.meter"><Icon name="bolt" />{{ call.customer.meter }}</span>
         <span v-if="call.customer && call.customer.balance !== null"><Icon name="wallet" />NGN {{ call.customer.balance.toLocaleString('en-US') }}</span>
