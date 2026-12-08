@@ -75,6 +75,9 @@ export const recordingSchema = z.object({
   expiresAt: z.string().nullable(), legalHold: z.boolean(),
   /** The agent's display name from Beverly's staff directory, when known. */
   agentName: z.string().nullish(),
+  /** False while the file is still being copied from the carrier. */
+  saved: z.boolean().default(true),
+  voicemail: z.boolean().default(false),
 })
 export type Recording = z.infer<typeof recordingSchema>
 

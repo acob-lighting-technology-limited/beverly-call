@@ -25,7 +25,8 @@ export async function ingestRecordings(pool: Pool, storage: RecordingStorage, f:
       await storage.upload(r.storage_bucket, r.storage_key, bytes, res.headers.get('content-type') ?? 'audio/mpeg')
       await pool.query('update call_centre.recordings set ingested_at = now(), file_size_bytes = $2 where id = $1', [r.id, bytes.length])
       ingested++
-    } catch {
+    } catch (e) {
+      console.error('recording copy failed', r.id, e instanceof Error ? e.message : 'unknown error')
       failed++
     }
   }

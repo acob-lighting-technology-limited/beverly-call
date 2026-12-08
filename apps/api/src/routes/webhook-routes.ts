@@ -48,7 +48,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
       `insert into call_centre.recordings (call_id, storage_key, storage_bucket, duration_seconds, expires_at, source_url)
        select $1,$2,'call-recordings',$3, case when $4::int is null then 'infinity'::timestamptz else now() + ($4::int || ' days')::interval end, $5
        where not exists (select 1 from call_centre.recordings where call_id = $1)`,
-      [callId, `calls/${ev.sessionId}.mp3`, ev.durationSeconds, env.RECORDING_RETENTION_DAYS, ev.recordingUrl])
+      [callId, `calls/${ev.sessionId}.mp3`, ev.talkSeconds || ev.durationSeconds, env.RECORDING_RETENTION_DAYS, ev.recordingUrl])
   }
 
   /** The caller finished leaving a message. */

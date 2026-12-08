@@ -40,6 +40,8 @@ export const activeCallSchema = z.object({
   openTickets: z.number().int(), outage: z.string().nullable(),
   /** An outbound call was started by the agent (click to call); it is not recorded by the carrier. */
   direction: z.enum(['inbound', 'outbound']).default('inbound'),
+  /** Whether the carrier records this call once the audio is connected. Calls taken from the hold queue are not. */
+  recorded: z.boolean().default(true),
 })
 export type ActiveCall = z.infer<typeof activeCallSchema>
 /** Answer to "call this customer": the call now open on the agent's call screen, and the number to dial on their own phone or dialler. */

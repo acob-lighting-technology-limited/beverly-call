@@ -137,7 +137,7 @@ const onTouchEnd = (e: TouchEvent) => { if (touchY - e.changedTouches[0]!.client
   <section id="call" :class="{ hold: held }">
     <WaitingCallers @taken="load" />
     <div class="cf" @touchstart.passive="onTouchStart" @touchend="onTouchEnd">
-      <div class="ct"><span v-if="call?.direction === 'outbound' && !talked" class="rec rec-off" title="Not recorded unless you call from this browser.">Outgoing</span><span v-else class="rec">REC</span></div>
+      <div class="ct"><span v-if="call && phone.connected && call.recorded !== false" class="rec" role="status">REC</span><span v-else-if="call && phone.connected" class="rec rec-off" role="status" title="Calls taken from the hold queue are not recorded.">Not recorded</span><span v-else-if="call?.direction === 'outbound' && !talked" class="rec rec-off" title="Not recorded unless you call from this browser.">Outgoing</span></div>
       <div v-if="loading" class="mid"><div class="sub">Checking for your active call…</div></div>
       <div v-else-if="!call" class="mid"><div class="nm">No active call</div><div class="sub">{{ presence.status === 'available' ? 'You are available. Calls will appear here.' : 'Set yourself to Available to receive calls.' }}</div>
         <div v-if="phone.state !== 'off'" class="ctx">

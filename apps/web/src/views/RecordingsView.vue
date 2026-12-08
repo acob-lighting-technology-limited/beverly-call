@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import type { Recording } from '@beverly-call/shared'
 import Icon from '@/components/Icon.vue'
 import ViewToggle from '@/components/ViewToggle.vue'
@@ -20,20 +20,28 @@ const toast = useToast()
 const { mode: tableMode, set: setTableMode } = useViewMode('recordings')
 const recs = useResource(() => api<Recording[]>('/recordings'))
 const q = ref('')
+const timer = window.setInterval(() => { if (recs.data.value?.some((r) => r.saved === false)) void recs.reload() }, 20_000)
+onBeforeUnmount(() => clearInterval(timer))
 const playing = ref<{ rec: Recording; url: string } | null>(null)
 
 const rows = computed(() => (recs.data.value ?? []).filter((r) => !q.value || `${r.caller} ${r.agentName ?? ''} ${r.agentId}`.toLowerCase().includes(q.value.toLowerCase())))
 const held = computed(() => (recs.data.value ?? []).filter((r) => r.legalHold).length)
+/** What the rows actually say: kept forever unless they carry an expiry date. */
+const retention = computed(() => {
+  const r = (recs.data.value ?? []).find((x) => x.expiresAt)
+  return r?.expiresAt ? `${Math.round((Date.parse(r.expiresAt) - Date.parse(r.date)) / 86_400_000)}d` : 'Forever'
+})
 const show = (p: string) => (settings.p.mask ? maskPhone(p) : p)
 /** Agent display name when Beverly knows it; otherwise a short id so the row is still identifiable. */
 const agentLabel = (r: Recording): string => r.agentName || (r.agentId === 'Unassigned' ? 'Unassigned' : r.agentId.slice(0, 8))
 
+const failed = ref(false)
 async function play(r: Recording): Promise<void> {
+  failed.value = false
   try { playing.value = { rec: r, url: (await api<{ url: string }>(`/recordings/${r.id}/url`)).url } }
   catch (e) {
     playing.value = null
-    const m = e instanceof Error ? e.message : ''
-    toast.show(m.includes('409') ? 'This recording is still being saved. Try again shortly.' : m.includes('503') ? 'Playback is unavailable right now.' : 'Could not open this recording.')
+    toast.show(e instanceof Error && e.message ? e.message : 'Could not open this recording.')
   }
 }
 async function hold(r: Recording): Promise<void> {
@@ -45,7 +53,7 @@ async function hold(r: Recording): Promise<void> {
 <template>
   <section>
     <PageHeader title="Recordings">
-      <div v-if="recs.data.value" v-hover-scroll class="kp"><KpiTile icon="db" :value="recs.data.value.length" label="Recordings" /><KpiTile icon="lock" :value="held" label="Legal hold" dark /><KpiTile icon="clock" value="90d" label="Retention" /></div>
+      <div v-if="recs.data.value" v-hover-scroll class="kp"><KpiTile icon="db" :value="recs.data.value.length" label="Recordings" /><KpiTile icon="lock" :value="held" label="Legal hold" dark /><KpiTile icon="clock" :value="retention" label="Retention" /></div>
     </PageHeader>
     <StateBanner :loading="recs.loading.value && !recs.data.value" :error="recs.error.value" what="recordings" />
     <div v-if="recs.data.value" class="bento">
@@ -54,9 +62,9 @@ async function hold(r: Recording): Promise<void> {
         <div v-if="rows.length" class="scroll" :class="tableMode === 'cards' ? 'dv-cards' : 'dv-table'"><table class="rt"><thead><tr><th>Date</th><th>Caller</th><th>Agent</th><th>Length</th><th>Expires</th><th class="act">Actions</th></tr></thead>
           <tbody>
             <tr v-for="r in rows" :key="r.id" :class="{ sel: r.id === playing?.rec.id }">
-              <td data-label="Date">{{ shortDate(r.date) }}</td><td data-label="Caller">{{ show(r.caller) }}</td><td data-label="Agent">{{ agentLabel(r) }}</td><td data-label="Length">{{ clock(r.seconds) }}</td>
+              <td data-label="Date">{{ shortDate(r.date) }}</td><td data-label="Caller">{{ show(r.caller) }}</td><td data-label="Agent">{{ agentLabel(r) }}</td><td data-label="Length">{{ clock(r.seconds) }} <span v-if="r.voicemail" class="pill vi">Voicemail</span> <span v-if="r.saved === false" class="pill ye">Saving</span></td>
               <td data-label="Expires"><span v-if="r.legalHold" class="pill ye">Legal hold</span><template v-else-if="r.expiresAt">{{ shortDate(r.expiresAt) }}</template><template v-else>Kept forever</template></td>
-              <td class="act"><div class="acs"><button :aria-label="`Play recording from ${show(r.caller)}`" title="Play" @click="play(r)"><Icon name="x-play" /></button>
+              <td class="act"><div class="acs"><button :aria-label="`Play recording from ${show(r.caller)}`" title="Play" :disabled="r.saved === false" @click="play(r)"><Icon name="x-play" /></button>
                 <button :aria-label="r.legalHold ? 'Release legal hold' : 'Hold for legal review'" :title="r.legalHold ? 'Release hold' : 'Hold for review'" @click="hold(r)"><Icon name="lock" /></button></div></td></tr>
           </tbody></table></div>
         <EmptyState v-else icon="mic" :title="q ? 'No recordings match' : 'No recordings yet'" :hint="q ? 'Try a different caller number or agent name.' : 'Calls are recorded automatically and appear here once they are saved.'" />
@@ -68,7 +76,8 @@ async function hold(r: Recording): Promise<void> {
           <div class="row"><span>Agent</span><span>{{ agentLabel(playing.rec) }}</span></div>
           <div class="row"><span>Recorded</span><span>{{ shortDate(playing.rec.date) }}</span></div>
           <div class="row"><span>Length</span><span>{{ clock(playing.rec.seconds) }}</span></div>
-          <audio :key="playing.rec.id" :src="playing.url" controls autoplay preload="none" class="rec-audio" :aria-label="`Recording from ${show(playing.rec.caller)}`"></audio>
+          <audio :key="playing.rec.id" :src="playing.url" controls autoplay preload="none" class="rec-audio" @error="failed = true" :aria-label="`Recording from ${show(playing.rec.caller)}`"></audio>
+          <p v-if="failed" role="alert" class="rec-note">The audio could not be loaded. Press play on the row to get a new link.</p>
           <p class="rec-note">Every play is logged. The play link is short-lived.</p></template>
         <EmptyState v-else compact icon="play" title="Choose a recording" hint="Press play on any row. Every play is logged." />
       </div>

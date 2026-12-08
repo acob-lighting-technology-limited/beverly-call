@@ -454,6 +454,9 @@ Outside number|Nọ́mbà ìta|Lambar waje|Nọmba mpụga
 Call transferred|A ti gbé ìpè lọ|An tura kiran|Ebufela oku ahụ
 1 caller waiting. Take the call|Ẹni 1 ń dúró. Gba ìpè náà|Mai kira 1 yana jira. Ɗauki kiran|Otu onye na-eche. Nara oku ahụ
 {0} callers waiting. Take the next|Àwọn {0} ń dúró. Gba èyí tó kàn|Masu kira {0} suna jira. Ɗauki na gaba|Mmadụ {0} na-eche. Nara onye ọzọ
+Not recorded|A kò gba ohùn sílẹ̀|Ba a naɗa ba|Edekọghị ya
+Saving|Ń fi pamọ́|Ana ajiyewa|Na-echekwa
+Voicemail|Ìfiránṣẹ́ ohùn|Saƙon murya|Ozi olu
 Save|Fi pamọ́|Ajiye|Chekwaa
 Open cases|Àwọn ọ̀ràn tó ṣí|Matsalolin da ke buɗe|Okwu mepere emepe
 Customer|Oníbàárà|Abokin ciniki|Onye ahịa

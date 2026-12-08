@@ -52,3 +52,13 @@ describe('queue, voicemail and unanswered calls', () => {
     expect(bridge.body).toContain('<Dequeue name="en"')
   })
 })
+
+describe('recordings', () => {
+  it('lists a recording as saving until it is copied, with the talk time', async () => {
+    await online('agent1@x.test')
+    await ring()
+    await hook(h, VOICE, ev({ isActive: '0', durationInSeconds: '90', dialDurationInSeconds: '40', recordingUrl: 'https://voice.africastalking.com/r/b.mp3' }))
+    const lead = await h.as('super@x.test')
+    expect((await h.get('/api/recordings', lead)).json).toMatchObject([{ seconds: 40, saved: false, voicemail: false }])
+  })
+})

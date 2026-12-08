@@ -51,7 +51,7 @@ async function view(id: string): Promise<void> {
   try { open.value = await api<CallLogDetail>(`/calls/log/${id}`) } catch { toast.show('Could not open this call') }
 }
 async function play(id: string): Promise<void> {
-  try { audio.value = (await api<{ url: string }>(`/recordings/${id}/url`)).url } catch { toast.show('The recording is not ready yet') }
+  try { audio.value = (await api<{ url: string }>(`/recordings/${id}/url`)).url } catch (e) { toast.show(e instanceof Error && e.message ? e.message : 'The recording is not ready yet') }
 }
 async function callBack(c: CallLogDetail): Promise<void> {
   try {
