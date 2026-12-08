@@ -36,11 +36,11 @@ export async function notifySweep(pool: Pool, send: PushSender | null): Promise<
       }
     }
   }
-  const due = await pool.query<{ callback_ref: string; phone_number: string; assigned_to_crm_id: string | null }>(
-    `select callback_ref, phone_number, assigned_to_crm_id from call_centre.callbacks
+  const due = await pool.query<{ callback_ref: string; phone_number: string; assigned_to_crm_id: string | null; scheduled_for: Date }>(
+    `select callback_ref, phone_number, assigned_to_crm_id, scheduled_for from call_centre.callbacks
      where status in ('pending','assigned') and scheduled_for <= now() + interval '15 minutes'`)
   for (const c of due.rows) {
-    if (await notify(pool, send, { userId: c.assigned_to_crm_id, category: 'cb', tone: 'ye', title: 'Callback due soon', body: c.phone_number, link: '/cb', dedupeKey: `cbdue:${c.callback_ref}` })) created++
+    if (await notify(pool, send, { userId: c.assigned_to_crm_id, category: 'cb', tone: 'ye', title: 'Callback due soon', body: c.phone_number, link: '/cb', dedupeKey: `cbdue:${c.callback_ref}:${c.scheduled_for.getTime()}` })) created++
   }
   const stuck = await pool.query<{ n: string }>(
     `select count(*) n from call_centre.recordings where ingested_at is null and deleted_at is null and source_url is not null and created_at < now() - interval '1 hour'`)

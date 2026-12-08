@@ -459,6 +459,21 @@ Saving|Ń fi pamọ́|Ana ajiyewa|Na-echekwa
 Voicemail|Ìfiránṣẹ́ ohùn|Saƙon murya|Ozi olu
 Phone not connected: calls cannot ring in this browser yet.|Fóònù kò so pọ̀: ìpè kò lè dún níbí síbẹ̀.|Waya ba ta haɗu ba: kira ba zai yi ƙara a nan ba tukuna.|Ekwentị ejikọghị: oku enweghị ike ịkpọ ebe a ugbu a.
 The call did not go through: {0}|Ìpè náà kò lọ: {0}|Kiran bai tafi ba: {0}|Oku ahụ agaghị: {0}
+Ringing…|Ó ń dún…|Yana ƙara…|Ọ na-ada…
+Waiting for them to answer|À ń dúró kí wọ́n gbé e|Ana jiran su ɗauka|Na-eche ka ha zaa
+They answered|Wọ́n ti gbé e|Sun ɗauka|Ha azaala
+Cancel call|Fagilé ìpè|Soke kiran|Kagbuo oku
+Call again|Tún pè|Sake kira|Kpọọ ọzọ
+Wrap up|Parí àkọsílẹ̀|Kammala|Mechie
+Call ended|Ìpè ti parí|Kira ya ƙare|Oku agwụla
+Call failed|Ìpè kùnà|Kira bai yiwu ba|Oku adaghị
+Notes and details|Àkọsílẹ̀ àti àlàyé|Bayanai|Ndetu na nkọwa
+Show the calling screen|Fi ojú-ìpè hàn|Nuna allon kira|Gosi ihuenyo oku
+Call now|Pè báyìí|Kira yanzu|Kpọọ ugbu a
+Call back later|Pè padà tó bá yá|Kira daga baya|Kpọghachi ma emechaa
+A number binding needs approval|Ìsopọ̀ nọ́ḿbà nílò ìfọwọ́sí|Haɗa lamba yana jiran amincewa|Njikọ nọmba chọrọ nkwado
+Number removed|A ti yọ nọ́ḿbà kúrò|An cire lambar|Ewepụrụ nọmba
+Not connected|Kò sopọ̀|Ba a haɗa ba|Ejikọghị
 Save|Fi pamọ́|Ajiye|Chekwaa
 Open cases|Àwọn ọ̀ràn tó ṣí|Matsalolin da ke buɗe|Okwu mepere emepe
 Customer|Oníbàárà|Abokin ciniki|Onye ahịa

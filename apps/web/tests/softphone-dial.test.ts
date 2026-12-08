@@ -56,3 +56,74 @@ describe('placing a call from the browser', () => {
     expect(phone.failure).toBeNull()
   })
 })
+
+describe('the outgoing call screen state', () => {
+  beforeEach(() => { setActivePinia(createPinia()); vi.useFakeTimers(); api.mockClear(); sdk.call.mockClear(); sdk.hangup.mockClear() })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('goes from calling, to ringing, to line open, to answered', async () => {
+    const phone = await ready()
+    phone.call('08162300002')
+    expect(phone.outgoing).toMatchObject({ stage: 'calling', number: '+2348162300002' })
+    reply({ failed: false, event: 'progress' })
+    expect(phone.outgoing!.stage).toBe('ringing')
+    events.callaccepted!()
+    expect(phone.outgoing!.stage).toBe('open')
+    phone.theyAnswered()
+    expect(phone.outgoing!.stage).toBe('answered')
+    events.hangup!()
+    expect(phone.outgoing).toBeNull()
+    expect(phone.unanswered).toBe(false)
+    expect(phone.ended).toBe(1)
+  })
+
+  it('stays on screen as ended when the line closes before anyone answered', async () => {
+    const phone = await ready()
+    phone.call('08162300002')
+    events.hangup!()
+    expect(phone.outgoing!.stage).toBe('ended')
+    expect(phone.unanswered).toBe(true)
+  })
+
+  it('shows a failed call as failed, and wrap-up closes it', async () => {
+    const phone = await ready()
+    phone.call('08162300002')
+    reply({ failed: true, reason: 'Refused' })
+    expect(phone.outgoing!.stage).toBe('failed')
+    phone.finishOutgoing()
+    expect(phone.outgoing).toBeNull()
+    expect(phone.ended).toBe(1)
+  })
+
+  it('cancelling hangs up once and counts one ended call', async () => {
+    const phone = await ready()
+    phone.call('08162300002')
+    phone.finishOutgoing()
+    events.hangup!()
+    expect(sdk.hangup).toHaveBeenCalledTimes(1)
+    expect(phone.ended).toBe(1)
+    expect(phone.unanswered).toBe(true)
+  })
+
+  it('still closes the call when the library throws on hang up', async () => {
+    const phone = await ready()
+    phone.call('08162300002')
+    sdk.hangup.mockImplementationOnce(() => { throw new TypeError('no connection') })
+    phone.finishOutgoing()
+    expect(phone.busy).toBe(false)
+    expect(phone.ended).toBe(1)
+  })
+
+  it('keeps a call that lost its connection on screen as failed', async () => {
+    const phone = await ready()
+    phone.call('08162300002')
+    events.offline!()
+    expect(phone.outgoing!.stage).toBe('failed')
+  })
+
+  it('shows no calling screen when taking a caller off hold', async () => {
+    const phone = await ready()
+    phone.call('07000000000', { internal: true })
+    expect(phone.outgoing).toBeNull()
+  })
+})

@@ -32,8 +32,8 @@ const loading = ref(true)
 const bindOpen = ref(false)
 const saveOpen = ref(false)
 const secs = ref(0)
-const held = ref(false)
-const muted = ref(false)
+const held = computed({ get: () => phone.held, set: (v: boolean) => phone.setHeld(v) })
+const muted = computed({ get: () => phone.muted, set: (v: boolean) => phone.setMuted(v) })
 const popup = ref<'keypad' | 'transfer' | null>(null)
 const dialled = ref('')
 const colleagues = ref<{ agentId: string; name: string; languages: string[] }[]>([])
@@ -42,15 +42,28 @@ const outcome = ref('Resolved on the call')
 const notes = ref('')
 /** This call had audio in the browser, so it stays on screen until wrapped up even after the carrier reports it over. */
 const talked = ref(phone.connected)
-watch(() => phone.connected, (on) => { if (on) talked.value = true; else { muted.value = false; held.value = false } })
-watch(muted, (v) => phone.setMuted(v))
-watch(held, (v) => phone.setHeld(v))
-watch(() => phone.ended, () => { if (call.value) { popup.value = null; wrapOpen.value = true } })
+watch(() => phone.connected, (on) => { if (on) talked.value = true })
+watch(() => phone.ended, async () => {
+  popup.value = null
+  outcome.value = phone.unanswered ? 'No answer' : 'Resolved on the call'
+  if (!call.value) await load()
+  if (call.value) wrapOpen.value = true
+})
+/* A new call from this browser (including "Call again") puts any open wrap-up away. */
+watch(() => phone.dialling, (on) => { if (on) { wrapOpen.value = false; talked.value = false; talk.value = 0; void load() } })
+/** Placing or ringing: nobody has been marked as answering yet. */
+const waiting = computed(() => !!phone.outgoing && !phone.outgoing.answeredAt && phone.busy)
+/** Talk time of an outgoing call: starts when the agent marks it answered, and holds after it ends. */
+const talk = ref(0)
+function countTalk(): void { const at = phone.outgoing?.answeredAt; if (at && phone.connected) talk.value = Math.floor((Date.now() - at) / 1000) }
 function dial(): void { if (call.value && !phone.call(call.value.number)) toast.show('The browser phone is not ready') }
 const alerts = ref(notifyPermission())
 async function allowAlerts(): Promise<void> { alerts.value = await askToNotify() }
 function float(): void { void openFloat(phone).catch(() => toast.show('Could not open the floating window')) }
-function endCall(): void { phone.hangup(); wrapOpen.value = true }
+function endCall(): void {
+  if (phone.outgoing) { phone.finishOutgoing(); return }
+  phone.hangup(); wrapOpen.value = true
+}
 let tick = 0
 let poll = 0
 
@@ -58,14 +71,14 @@ async function load(): Promise<void> {
   try {
     const c = await api<ActiveCall | null>('/calls/active')
     if (!c && call.value && talked.value) return
-    if (c && c.id !== call.value?.id) { held.value = false; muted.value = false; talked.value = phone.connected }
+    if (c && c.id !== call.value?.id) { talked.value = phone.connected; talk.value = 0 }
     call.value = c
     if (c) secs.value = Math.max(0, Math.floor((Date.now() - Date.parse(c.startedAt)) / 1000))
   } finally { loading.value = false }
 }
 onMounted(() => {
   void load()
-  tick = window.setInterval(() => { if (call.value) secs.value++ }, 1000)
+  tick = window.setInterval(() => { if (call.value) secs.value++; countTalk() }, 1000)
   poll = window.setInterval(() => { if (!document.hidden && !wrapOpen.value) void load() }, 5000)
   document.addEventListener('keydown', onKey)
 })
@@ -137,7 +150,7 @@ const onTouchEnd = (e: TouchEvent) => { if (touchY - e.changedTouches[0]!.client
   <section id="call" :class="{ hold: held }">
     <WaitingCallers @taken="load" />
     <div class="cf" @touchstart.passive="onTouchStart" @touchend="onTouchEnd">
-      <div class="ct"><span v-if="call && phone.connected && call.recorded !== false" class="rec" role="status">REC</span><span v-else-if="call && phone.connected" class="rec rec-off" role="status" title="Calls taken from the hold queue are not recorded.">Not recorded</span><span v-else-if="call?.direction === 'outbound' && !talked" class="rec rec-off" title="Not recorded unless you call from this browser.">Outgoing</span></div>
+      <div class="ct"><span v-if="call && phone.connected && !waiting && call.recorded !== false" class="rec" role="status">REC</span><span v-else-if="call && phone.connected && !waiting" class="rec rec-off" role="status" title="Calls taken from the hold queue are not recorded.">Not recorded</span><span v-else-if="call?.direction === 'outbound' && !talked" class="rec rec-off" title="Not recorded unless you call from this browser.">Outgoing</span></div>
       <div v-if="loading" class="mid"><div class="sub">Checking for your active call…</div></div>
       <div v-else-if="!call" class="mid"><div class="nm">No active call</div><div class="sub">{{ presence.status === 'available' ? 'You are available. Calls will appear here.' : 'Set yourself to Available to receive calls.' }}</div>
         <div v-if="phone.state !== 'off'" class="ctx">
@@ -150,10 +163,10 @@ const onTouchEnd = (e: TouchEvent) => { if (touchY - e.changedTouches[0]!.client
         <div class="mid">
           <div class="av" aria-hidden="true">{{ initials }}</div>
           <div class="nm">{{ call.name }}</div><div class="sub">{{ number }}</div>
-          <div class="tm">{{ clock(secs) }}</div>
+          <div class="tm">{{ clock(call.direction === 'outbound' ? talk : secs) }}</div>
           <div v-if="held" id="hd2">On hold</div>
           <button v-if="call.direction === 'outbound' && phone.state === 'ready' && !phone.busy && !talked" class="chipb" @click="dial"><Icon name="phone" />Call from this browser</button>
-          <div v-else-if="phone.dialling" class="sub">Calling…</div>
+          <button v-else-if="waiting" class="chipb" @click="phone.minimise(false)"><Icon name="phone" />Show the calling screen</button>
           <div v-else-if="phone.failure" class="sub" role="alert">{{ phone.failure }}</div>
           <div v-else-if="phone.state === 'unavailable'" class="sub" role="status">Browser phone not connected. Reconnecting…</div>
           <div v-hover-scroll class="ctx" role="group" aria-label="Caller context">
@@ -218,7 +231,7 @@ const onTouchEnd = (e: TouchEvent) => { if (touchY - e.changedTouches[0]!.client
     </Modal>
 
     <Modal :open="wrapOpen" title="After-call wrap-up" @close="wrapOpen = false">
-      <label class="fl">Outcome<select v-model="outcome"><option>Resolved on the call</option><option>Escalated to wallet staff</option><option>Callback needed</option><option>Customer dropped</option></select></label>
+      <label class="fl">Outcome<select v-model="outcome"><option>Resolved on the call</option><option>Escalated to wallet staff</option><option>Callback needed</option><option>Customer dropped</option><option>No answer</option></select></label>
       <label class="fl">Notes<textarea v-model="notes" rows="3" placeholder="What happened?" maxlength="2000"></textarea></label>
       <template #footer><button @click="wrapOpen = false">Cancel</button><button class="y" @click="saveWrap">Save</button></template>
     </Modal>

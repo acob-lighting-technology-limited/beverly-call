@@ -9,7 +9,7 @@ import { currentLanguage, tr, translatePage } from './translate'
 
 export const CALL_TAG = 'incoming-call'
 
-export interface FloatPhone { state: string; ringing: string | null; dialling?: boolean; connected: boolean; answer(): void; hangup(): void }
+export interface FloatPhone { state: string; ringing: string | null; dialling?: boolean; connected: boolean; outgoing?: { stage: string } | null; answer(): void; hangup(): void }
 
 interface PipApi { requestWindow(o: { width: number; height: number }): Promise<Window>; window: Window | null }
 const pip = (): PipApi | undefined => (globalThis as { documentPictureInPicture?: PipApi }).documentPictureInPicture
@@ -61,7 +61,8 @@ export async function openFloat(phone: FloatPhone): Promise<void> {
   row.append(end, answer)
   d.body.append(title, sub, row)
   redraw = () => {
-    title.textContent = phone.ringing ? 'Incoming call' : phone.connected ? 'On a call' : phone.dialling ? 'Calling…' : phone.state === 'ready' ? 'Ready for calls' : 'Phone not connected'
+    const stage = phone.outgoing?.stage
+    title.textContent = phone.ringing ? 'Incoming call' : stage === 'ringing' || stage === 'open' ? 'Ringing…' : phone.connected ? 'On a call' : phone.dialling ? 'Calling…' : phone.state === 'ready' ? 'Ready for calls' : 'Phone not connected'
     sub.textContent = phone.ringing ?? ''
     answer.hidden = !phone.ringing
     end.hidden = !phone.ringing && !phone.connected && !phone.dialling

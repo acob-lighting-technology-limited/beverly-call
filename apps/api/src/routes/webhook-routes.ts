@@ -30,10 +30,21 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
   type Lang = 'en' | 'ha' | 'yo' | 'ig' | 'pcm'
   const url = (extra: string) => `${menuUrl()}&${extra}`
 
-  const addCallback = (call: CallRow, phone: string, language: string, reason: string) => pool.query(
-    `insert into call_centre.callbacks (callback_ref, call_id, phone_number, language, reason)
-     select 'CB-' || upper(substr(replace(gen_random_uuid()::text,'-',''),1,8)), $1, $2, $3, $4
-     where not exists (select 1 from call_centre.callbacks where call_id = $1)`, [call.id, phone, language, reason])
+  /** One open callback per number: someone who rings again moves it to this call and makes it due now. */
+  const addCallback = async (call: CallRow, phone: string, language: string, reason: string): Promise<void> => {
+    const tail = phone.replace(/\D/g, '').slice(-10)
+    if (tail.length >= 7) {
+      const open = await pool.query(
+        `update call_centre.callbacks set call_id = $1, reason = $3, language = $4, scheduled_for = least(scheduled_for, now())
+         where id = (select id from call_centre.callbacks where status in ('pending','assigned') and right(regexp_replace(phone_number, '\\D', '', 'g'), 10) = $2 order by created_at limit 1)`,
+        [call.id, tail, reason, language])
+      if (open.rowCount) return
+    }
+    await pool.query(
+      `insert into call_centre.callbacks (callback_ref, call_id, phone_number, language, reason)
+       select 'CB-' || upper(substr(replace(gen_random_uuid()::text,'-',''),1,8)), $1, $2, $3, $4
+       where not exists (select 1 from call_centre.callbacks where call_id = $1)`, [call.id, phone, language, reason])
+  }
 
   /** Nobody can take the call: record a callback, then take a message where the carrier can. */
   async function noAgent(ev: CallEvent, call: CallRow, language: Lang): Promise<CallAction> {

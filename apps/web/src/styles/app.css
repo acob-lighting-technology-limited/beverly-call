@@ -459,7 +459,7 @@ input[type=range]{accent-color:var(--yel);padding:0;height:24px}
 .vt-row{display:flex;justify-content:flex-end;margin:0 0 var(--sp-2)}
 
 /* text on inverse (dark) cards stays readable in every theme */
-.c.dk .hd .i,.c.dk small,.c.dk .sub{color:color-mix(in srgb,#fff 72%,transparent)}
+.c.dk .hd .i,.c.dk small,.c.dk .sub,.c.dk .fl{color:color-mix(in srgb,#fff 72%,transparent)}
 
 /* segmented control container: rounded so the glass rim never draws a square outline */
 .ss{border-radius:var(--r-pill);padding:3px}

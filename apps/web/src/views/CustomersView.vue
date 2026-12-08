@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useOutgoingCall } from '@/lib/outgoing'
+import { useSoftphone } from '@/stores/softphone'
 import { humanStatus, purchaseTone } from '@/lib/status'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -157,17 +159,21 @@ async function book(): Promise<void> {
   catch { toast.show('Could not book the callback') }
 }
 async function refreshWork(): Promise<void> { if (sel.value) full.value = await api<CustomerFull>(`/customers/${encodeURIComponent(sel.value.id)}/full`).catch(() => full.value) }
-const canCall = computed(() => session.role === 'agent' || session.role === 'supervisor')
+const canCall = computed(() => session.takesCalls)
+const canBind = computed(() => session.role === 'agent' || session.role === 'supervisor' || session.role === 'admin')
 
-/** Click to call: opens the call on the call screen (customer, history, notes, wrap-up), then hands the number to this device's dialler. */
+/** Click to call from the browser phone. Without it, the call is still opened here and the number goes to this device's dialler. */
+const outgoing = useOutgoingCall()
+const softphone = useSoftphone()
 const calling = ref(false)
 const hasPhone = computed(() => phoneDigits(sel.value?.phone ?? '').length >= 7)
 async function callCustomer(): Promise<void> {
   if (!sel.value || calling.value) return
   calling.value = true
+  if (softphone.state === 'ready') { await outgoing.dialCustomer(sel.value.id); calling.value = false; return }
   try {
     const r = await api<PlacedCall>(`/customers/${encodeURIComponent(sel.value.id)}/call`, { method: 'POST' })
-    toast.show(`Calling ${r.name}. Your phone or dialler opens now; log the outcome here when you finish.`, 6000)
+    toast.show(`The browser phone is not connected, so your device dialler opens to call ${r.name}. Log the outcome here when you finish.`, 6000)
     const a = document.createElement('a')
     a.href = `tel:${dialable(r.phone)}`
     a.click()
@@ -181,7 +187,7 @@ async function callCustomer(): Promise<void> {
   <section>
     <!-- Directory -->
     <div v-if="!sel">
-      <div v-sticky-head class="head"><div class="ht"><h1>Customers</h1><button v-if="canCall || session.role === 'admin'" @click="bindOpen = true">Bind a number</button></div>
+      <div v-sticky-head class="head"><div class="ht"><h1>Customers</h1><button v-if="canBind" @click="bindOpen = true">Bind a number</button></div>
         <div v-hover-scroll class="kp"><KpiTile icon="users" :value="count(summary?.total ?? total)" label="Customers" /><KpiTile icon="wallet" :value="summary ? count(summary.low) : '—'" label="Low wallet" dark /></div></div>
       <BindingsPanel ref="bindings" />
       <div class="cdh">
@@ -226,7 +232,8 @@ async function callCustomer(): Promise<void> {
           <div class="ia"><button v-if="canCall" class="ia-call" aria-label="Call customer" title="Call this customer" :disabled="!hasPhone || calling" @click="callCustomer"><Icon name="phone" /></button>
           <button v-if="canCall" aria-label="Schedule callback" title="Book a callback" @click="book"><Icon name="clock" /></button>
             <button aria-label="SMS" title="Send SMS" :disabled="!canSms" @click="smsOpen = true"><Icon name="mail" /></button>
-            <button aria-label="Add note" title="Add note" @click="noteOpen = true"><Icon name="plus" /></button></div></div>
+            <button aria-label="Add note" title="Add note" @click="noteOpen = true"><Icon name="plus" /></button>
+            <button v-if="canBind" aria-label="Bind a number" title="Bind a number to this customer" @click="bindOpen = true"><Icon name="users" /></button></div></div>
         <div class="dr">
           <div><Icon name="bolt" /><div class="tx"><small>Meter number</small><b>{{ meterNo }}</b></div><button aria-label="Copy meter" :disabled="!detail?.meters.length" @click="copy(meterNo)"><Icon name="copy" /></button></div>
           <div><Icon name="phone" /><div class="tx"><small>Phone</small><b>{{ show(sel.phone) }}</b></div><button aria-label="Copy phone" @click="copy(sel.phone)"><Icon name="copy" /></button></div>
@@ -274,7 +281,7 @@ async function callCustomer(): Promise<void> {
       <textarea v-model="note" rows="3" maxlength="1000" placeholder="What should the next agent know?" data-autofocus></textarea>
       <template #footer><button @click="noteOpen = false">Cancel</button><button class="y" @click="saveNote">Save note</button></template>
     </Modal>
-    <BindNumberModal :open="bindOpen" @close="bindOpen = false" @done="bindings?.load()" />
+    <BindNumberModal :open="bindOpen" :customer="sel" @close="bindOpen = false" @done="bindings?.load()" />
   </section>
 </template>
 

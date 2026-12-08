@@ -17,11 +17,14 @@ import { maskPhone } from '@/lib/mask'
 import { useSession } from '@/stores/session'
 import { useSettings } from '@/stores/settings'
 import { useToast } from '@/stores/toast'
+import { useOutgoingCall } from '@/lib/outgoing'
 
 const router = useRouter()
 const settings = useSettings()
 const session = useSession()
 const toast = useToast()
+const outgoing = useOutgoingCall()
+async function callNow(number: string): Promise<void> { if (await outgoing.dialNumber(number)) open.value = null }
 
 const days = ref(7)
 const q = ref('')
@@ -33,13 +36,13 @@ watch(q, () => { clearTimeout(typing); typing = window.setTimeout(() => void log
 onMounted(() => { poll = window.setInterval(() => { if (!document.hidden) void log.reload() }, 15_000) })
 onBeforeUnmount(() => { clearInterval(poll); clearTimeout(typing) })
 
-const isMissed = (r: CallLogRow): boolean => r.direction === 'inbound' && (r.outcome === 'No agent free' || r.outcome === 'Left at the menu')
+const isMissed = (r: CallLogRow): boolean => r.direction === 'inbound' && ['No agent free', 'Left at the menu', 'Missed', 'Voicemail'].includes(r.outcome)
 const rows = computed(() => (log.data.value ?? []).filter((r) => filter.value === 'all' || (filter.value === 'missed' ? isMissed(r) : r.direction === filter.value)))
 const missed = computed(() => (log.data.value ?? []).filter(isMissed).length)
 const callers = computed(() => new Set((log.data.value ?? []).map((r) => r.number)).size)
 const show = (p: string): string => (settings.p.mask ? maskPhone(p) : p)
 const when = (iso: string): string => shortDate(iso)
-const tone = (r: CallLogRow): string => (isMissed(r) ? 'bad' : r.outcome === 'In progress' ? 'vi' : r.outcome === 'Not wrapped up' ? 'ye' : 'ok')
+const tone = (r: CallLogRow): string => (isMissed(r) ? 'bad' : r.outcome === 'In progress' ? 'vi' : ['Not wrapped up', 'No answer', 'Not connected', 'No outcome recorded'].includes(r.outcome) ? 'ye' : 'ok')
 const FILTERS = [{ id: 'all', label: 'All' }, { id: 'missed', label: 'Missed' }, { id: 'inbound', label: 'Incoming' }, { id: 'outbound', label: 'Outgoing' }] as const
 
 const open = ref<CallLogDetail | null>(null)
@@ -129,7 +132,8 @@ function exportCsv(): void {
       <template #footer>
         <button v-if="open?.customer" @click="openCustomer(open.customer.id)">Open customer</button>
         <button v-if="open" @click="saveContact(open)">Save contact</button>
-        <button v-if="open && session.takesCalls" @click="callBack(open)">Call back</button>
+        <button v-if="open && session.takesCalls" @click="callBack(open)">Call back later</button>
+        <button v-if="open && session.takesCalls" @click="callNow(open.number)">Call now</button>
         <button class="y" @click="open = null">Close</button>
       </template>
     </Modal>

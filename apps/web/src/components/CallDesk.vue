@@ -144,7 +144,7 @@ function openCustomer(): void { if (props.call?.customer) { ui.close(); void rou
         <div class="bub"><p v-for="(n, i) in notes" :key="i" :class="{ s: i % 2 }">{{ n.text }}</p></div>
         <p v-if="!notes.length" style="color: var(--mut)">No notes on this call yet.</p>
         <div style="display: flex; gap: 6px"><input v-model="note" aria-label="Add a note" placeholder="Type a note" maxlength="1000" @keydown.enter.prevent="addNote" />
-          <button class="y" aria-label="Save note" @click="addNote"><Icon name="send" /></button><button aria-label="Draft summary" title="Draft summary" @click="draft"><Icon name="note" /></button></div>
+          <button class="y rnd" aria-label="Save note" title="Save note" @click="addNote"><Icon name="send" /></button><button class="rnd" aria-label="Draft summary" title="Draft summary" @click="draft"><Icon name="note" /></button></div>
       </div>
 
       <div v-else class="c dk">
@@ -156,8 +156,14 @@ function openCustomer(): void { if (props.call?.customer) { ui.close(); void rou
           <option v-for="p in otherPeople" :key="p.id" :value="p.id">{{ p.name }}{{ p.role === 'supervisor' ? ' (supervisor)' : '' }}, {{ PRESENCE_LABEL[p.presence] }}{{ p.openCases ? `, ${p.openCases} open` : '' }}</option></select></label>
         <textarea v-model="caseNote" rows="2" aria-label="Notes" placeholder="What happened?" maxlength="1000" style="margin-top: 8px"></textarea>
         <p style="color: #ccc; margin: 6px 0 0">Deadline for this kind of case: {{ sla >= 60 ? `${sla / 60} hours` : `${sla} minutes` }}. The customer is texted when it is fixed.</p>
-        <div class="btns"><button class="y" style="flex: 1" aria-label="Send escalation" @click="escalate"><Icon name="send" /></button></div>
+        <div class="btns"><button class="y send-esc" @click="escalate"><Icon name="send" />Send escalation</button></div>
       </div>
     </template>
   </SidePanel>
 </template>
+
+<style scoped>
+/* Round icon buttons keep their size beside the note box; the escalation button says what it does. */
+.rnd { flex: none; width: 38px; height: 38px; min-width: 0; padding: 0; place-items: center; place-content: center; }
+.send-esc { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+</style>

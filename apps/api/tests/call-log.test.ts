@@ -25,6 +25,18 @@ describe('call log', () => {
     expect(detail.history).toHaveLength(1)
   })
 
+  it('times a call by the talk, not by how long the record stayed open', async () => {
+    const sup = await h.as('sup@x.test')
+    await h.pool.query(`insert into call_centre.calls (at_session_id, direction, caller_number, queue, agent_crm_id, started_at, answered_at, ended_at, disposition)
+      values ('O', 'outbound', '+2348035550142', 'outbound', 'x', now() - interval '10 minutes', now() - interval '10 minutes', now(), 'Resolved on the call'),
+             ('I', 'inbound', '0803 555 0142', 'general', 'x', now() - interval '10 minutes', now() - interval '2 minutes', now(), null)`)
+    const list = (await h.get('/api/calls/log?q=8035550142', sup)).json as (Row & { direction: string; seconds: number | null })[]
+    expect(list).toHaveLength(2)
+    expect(list.every((r) => r.callsFromNumber === 2)).toBe(true)
+    expect(list.find((r) => r.direction === 'outbound')!.seconds).toBeNull()
+    expect(list.find((r) => r.direction === 'inbound')!.seconds).toBe(120)
+  })
+
   it('shows agents missed calls without cost, and never another agent’s call', async () => {
     const a1 = await h.as('agent1@x.test'), sup = await h.as('sup@x.test')
     await ring('A')

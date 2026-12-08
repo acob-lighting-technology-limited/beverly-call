@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { useOutgoingCall } from '@/lib/outgoing'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { LANGUAGE_NAMES, type CallbackFull, type LanguageCode } from '@beverly-call/shared'
 import Icon from '@/components/Icon.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -13,6 +14,7 @@ import { lagosToday, pad2, shortDate } from '@/lib/format'
 import { intl } from '@/lib/locale'
 import { maskPhone } from '@/lib/mask'
 import { useSettings } from '@/stores/settings'
+import { useSoftphone } from '@/stores/softphone'
 import { useToast } from '@/stores/toast'
 
 const settings = useSettings()
@@ -34,7 +36,11 @@ const days = computed(() => {
   for (const c of cal.value) by.set(c.day, (by.get(c.day) ?? 0) + c.count)
   return { first, cells: Array.from({ length: total }, (_, i) => ({ n: i + 1, count: by.get(i + 1) ?? 0 })) }
 })
-const today = lagosToday().slice(0, 7) === month.value ? Number(lagosToday().slice(8, 10)) : -1
+const today = computed(() => (lagosToday().slice(0, 7) === month.value ? Number(lagosToday().slice(8, 10)) : -1))
+/* New missed calls and voicemails add callbacks while the page is open. */
+let poll = 0
+onMounted(() => { poll = window.setInterval(() => { if (!document.hidden) { void list.reload(); void loadCal() } }, 20_000) })
+onBeforeUnmount(() => clearInterval(poll))
 function shift(d: number): void {
   const [y, m] = month.value.split('-').map(Number) as [number, number]
   month.value = new Date(Date.UTC(y, m - 1 + d, 1)).toISOString().slice(0, 7); void loadCal()
@@ -44,7 +50,11 @@ const due = computed(() => (list.data.value ?? []).filter((c) => c.status !== 'L
 const late = computed(() => (list.data.value ?? []).filter((c) => c.status === 'Overdue').length)
 
 /* ---- actions ---- */
+const outgoing = useOutgoingCall()
+const softphone = useSoftphone()
 async function dial(c: CallbackFull): Promise<void> {
+  // With the browser phone up the agent rings from here; without it the phone network rings both sides.
+  if (softphone.state === 'ready') { if (!(await outgoing.dialCallback(c.id))) void list.reload(); return }
   try {
     const r = await api<{ dialled: boolean }>(`/callbacks/${c.id}/start`, { method: 'POST' })
     toast.show(r.dialled ? `Calling ${show(c.phone)}` : `Marked as started. Place the call to ${show(c.phone)} from your softphone.`)
@@ -94,8 +104,9 @@ async function create(): Promise<void> {
         <ul v-else class="cbq">
           <li v-for="c in list.data.value" :key="c.id" :class="{ late: c.status === 'Overdue' }">
             <div class="cbq-main">
-              <b>{{ show(c.phone) }}</b>
-              <small>{{ c.time }} · {{ c.language }}<template v-if="c.reason"> · {{ c.reason }}</template><template v-if="c.attempts"> · {{ c.attempts }} attempt{{ c.attempts > 1 ? 's' : '' }}</template></small>
+              <b translate="no">{{ c.name !== c.phone ? c.name : show(c.phone) }}</b>
+              <small><template v-if="c.name !== c.phone">{{ show(c.phone) }} · </template>{{ c.time }} · {{ c.language }}<template v-if="c.reason"> · {{ c.reason }}</template><template v-if="c.attempts"> · {{ c.attempts }} attempt{{ c.attempts > 1 ? 's' : '' }}</template></small>
+              <small v-if="c.lastOutcome || c.note">{{ c.lastOutcome }}<template v-if="c.note"> · <span translate="no">{{ c.note }}</span></template></small>
             </div>
             <span class="pill" :class="tone[c.status]">{{ c.status }}</span>
             <div class="cbq-act">

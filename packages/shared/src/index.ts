@@ -56,7 +56,7 @@ export const callbackSchema = z.object({
 export type Callback = z.infer<typeof callbackSchema>
 
 export const wrapUpSchema = z.object({
-  outcome: z.enum(['Resolved on the call', 'Escalated to wallet staff', 'Callback needed', 'Customer dropped']),
+  outcome: z.enum(['Resolved on the call', 'Escalated to wallet staff', 'Callback needed', 'Customer dropped', 'No answer']),
   notes: z.string().max(2000).default(''),
 })
 

@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify'
+import { customerByNumber } from '../beverly/by-number.js'
 import { CALL_ALERT, outagesSchema, transferSchema, noteSchema, wrapUpSchema, languageSchema, dialSchema, phoneReportSchema, type WaitingCallers, type ActiveCall, type CallNote, type PlacedCall } from '@beverly-call/shared'
 import type { AppDeps } from '../app.js'
 import { requireCallTaker } from '../auth/guards.js'
@@ -92,7 +93,7 @@ export const callRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): F
       let found: CustomerCtx | null = null
       try {
         const data = beverlyData({ env, pool, fetchImpl }, req.session!)
-        const hit = (await data.customers(phoneTail(call.caller_number), 5)).find((c) => phoneTail(c.phone) === phoneTail(call.caller_number))
+        const hit = await customerByNumber(pool, data, call.caller_number)
         if (hit) {
           const meter = hit.meter || (await data.meters(hit.id).catch(() => [] as string[]))[0] || ''
           found = { id: hit.id, name: hit.name, meter, area: hit.area, balance: hit.balance }
@@ -157,10 +158,25 @@ export const callRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): F
     const me = req.session!.user
     const r = await pool.query(
       `update call_centre.calls set ended_at = coalesce(ended_at, now()), disposition = $3, notes = $4
-       where id = $1 and agent_crm_id = $2 and (disposition is null or disposition = 'escalated') returning id, caller_number, language, customer_ref`,
+       where id = $1 and agent_crm_id = $2 and (disposition is null or disposition = 'escalated') returning id, caller_number, language, customer_ref, direction`,
       [req.params.id, me.id, body.data.outcome, body.data.notes])
-    const row = r.rows[0] as { caller_number: string; language: string; customer_ref: string | null } | undefined
+    const row = r.rows[0] as { caller_number: string; language: string; customer_ref: string | null; direction: string } | undefined
     if (!row) return reply.code(404).send({ error: 'Call not found' })
+    // Reaching the person settles whatever callback was owed to this number; "Callback needed" books a fresh one below.
+    const tail = phoneTail(row.caller_number)
+    if (tail.length >= 7 && (body.data.outcome === 'Resolved on the call' || body.data.outcome === 'Callback needed')) {
+      await pool.query(
+        `update call_centre.callbacks set status = 'completed', completed_at = now()
+         where status in ('pending','assigned') and (assigned_to_crm_id is null or assigned_to_crm_id = $1) and right(regexp_replace(phone_number, '\\D', '', 'g'), 10) = $2`,
+        [me.id, tail])
+    }
+    // Nobody picked up: the call was not answered, and the callback comes round again in half an hour.
+    if (row.direction === 'outbound' && body.data.outcome === 'No answer') {
+      await pool.query('update call_centre.calls set answered_at = null where id = $1', [req.params.id])
+      await pool.query(
+        `update call_centre.callbacks set status = 'pending', last_outcome = 'No answer', scheduled_for = greatest(scheduled_for, now() + interval '30 minutes')
+         where status = 'assigned' and assigned_to_crm_id = $1 and right(regexp_replace(phone_number, '\\D', '', 'g'), 10) = $2`, [me.id, tail])
+    }
     if (body.data.outcome === 'Callback needed') {
       await pool.query(
         `insert into call_centre.callbacks (callback_ref, call_id, phone_number, customer_ref, language, reason, assigned_to_crm_id, scheduled_for)
@@ -228,12 +244,12 @@ export const callRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): F
     const body = phoneReportSchema.safeParse(req.body)
     if (!body.success) return reply.code(400).send({ error: 'Invalid report' })
     const { stage, code, reason } = body.data
-    req.log.warn({ stage, code, reason }, 'browser phone failure')
-    if (stage === 'call_failed') {
+    req.log.warn({ stage, code, reason }, 'browser phone report')
+    if (stage === 'call_failed' || stage === 'line_open') {
       await pool.query(
         `insert into call_centre.call_notes (call_id, author_crm_id, author_name, body)
          select id, 'system', 'Phone network', $2 from call_centre.calls where agent_crm_id = $1 and ended_at is null order by started_at desc limit 1`,
-        [req.session!.user.id, `Call did not go through: ${reason ?? 'no reply from the phone service'}${code ? ` (${code})` : ''}`])
+        [req.session!.user.id, stage === 'line_open' ? `Browser line opened ${reason ?? ''}`.trim() : `Call did not go through: ${reason ?? 'no reply from the phone service'}${code ? ` (${code})` : ''}`])
     }
     return reply.code(204).send()
   })

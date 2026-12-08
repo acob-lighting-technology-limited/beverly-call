@@ -107,6 +107,25 @@ describe('binding numbers', () => {
     expect(actions).toContain('binding.request'); expect(actions).toContain('binding.apply'); expect(actions).toContain('binding.reject')
   })
 
+  it('never lets one number wait for approval under two customers', async () => {
+    const a = await h.as('agent1@x.test')
+    expect((await h.send('POST', '/api/bindings', a, { phone: '0806 555 0133', customerId: C1, meters: ['KN-0001'], checks: CHECKS })).status).toBe(201)
+    expect((await h.send('POST', '/api/bindings', a, { phone: '0806 555 0133', customerId: C3, meters: ['NG-0001'], checks: CHECKS })).status).toBe(409)
+  })
+
+  it('identifies a caller on an extra bound number, until a supervisor removes it', async () => {
+    const a = await h.as('agent1@x.test'); const sup = await h.as('sup1@x.test')
+    const made = await h.send('POST', '/api/bindings', a, { phone: '0807 555 0144', customerId: C2, meters: ['IK-0001'], checks: CHECKS })
+    const id = made.json[0].id
+    await h.send('POST', `/api/bindings/${id}/decision`, sup, { approve: true })
+    await h.send('PUT', '/api/presence', a, { status: 'available', languages: ['en'] })
+    await h.send('POST', '/api/calls/dial', a, { phone: '08075550144' })
+    expect((await h.get('/api/calls/active', a)).json.customer).toMatchObject({ id: C2 })
+    const removed = await h.send('POST', `/api/bindings/${id}/decision`, sup, { approve: false })
+    expect(removed.json).toMatchObject({ status: 'rejected', decisionNote: 'Removed' })
+    expect((await h.get(`/api/customers/${C2}/numbers`, a)).json.map((n: { phone: string }) => n.phone)).not.toContain('08075550144')
+  })
+
   it('keeps the write path narrow: the app role cannot update customers directly', async () => {
     const r = await h.pool.query<{ ok: boolean }>(`select has_function_privilege('beverly_call_api','call_centre.apply_phone_binding(uuid,text)','execute') ok`)
     expect(r.rows[0]!.ok).toBe(true)

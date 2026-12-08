@@ -7,6 +7,9 @@ import { BeverlyError, phoneTail } from '../beverly/beverly-api.js'
 import { beverlyData } from '../beverly/beverly-data.js'
 import { createCarrier } from '../telephony/index.js'
 import { sendLoggedSms } from '../notify/sms.js'
+import { notify, webPushSender } from '../notify/notify.js'
+import { leadIdsFromDb } from '../cases/case-staff.js'
+import { staffNames } from '../beverly/staff-directory.js'
 
 interface Row {
   id: string; phone: string; customer_id: string; meter_sn: string; label: string | null; status: PhoneBinding['status']; checks: PhoneBinding['checks']
@@ -28,10 +31,19 @@ const toBinding = (r: Row, decider: string | null): PhoneBinding => ({
  * Agents request after verifying the caller; a different supervisor approves; approval writes the number into Beverly's CRM
  * (only when it has no phone for the customer) and from then on the number identifies the caller on every call.
  */
-export const bindingRoutes = ({ env, pool, fetchImpl, provider }: AppDeps): FastifyPluginAsync => async (app) => {
+export const bindingRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): FastifyPluginAsync => async (app) => {
   const staff = requireRole('agent', 'supervisor', 'admin')
   const lead = requireRole('supervisor', 'admin')
   const carrier = provider ?? createCarrier(env, fetchImpl).provider
+  const send = push === undefined ? webPushSender(env) : push
+
+  /** Another customer already has this number, on their record or in a request still being decided. */
+  const takenElsewhere = async (tail: string, customerId: string): Promise<boolean> => {
+    const r = await pool.query(
+      `select 1 from call_centre_read.directory_phones where phone_tail = $1 and customer_id <> $2
+       union all select 1 from call_centre.phone_bindings where phone_tail = $1 and customer_id <> $2 and status in ('pending','approved','applied') limit 1`, [tail, customerId])
+    return !!r.rowCount
+  }
 
   app.post('/bindings', { preHandler: staff }, async (req, reply) => {
     const body = createBindingSchema.safeParse(req.body)
@@ -49,8 +61,7 @@ export const bindingRoutes = ({ env, pool, fetchImpl, provider }: AppDeps): Fast
     const norm = (m: string) => m.replace(/\s+/g, '')
     const ownedSet = new Set(owned.map(norm))
     if (d.meters.some((m) => !ownedSet.has(norm(m)))) return reply.code(400).send({ error: 'A meter does not belong to this customer' })
-    const other = await pool.query('select 1 from call_centre_read.directory_phones where phone_tail = $1 and customer_id <> $2 limit 1', [tail, d.customerId])
-    if (other.rowCount) return reply.code(409).send({ error: 'This number already belongs to another customer' })
+    if (await takenElsewhere(tail, d.customerId)) return reply.code(409).send({ error: 'This number already belongs to another customer' })
     const ids: string[] = []
     for (const m of d.meters) {
       const r = await pool.query<{ id: string }>(
@@ -61,6 +72,9 @@ export const bindingRoutes = ({ env, pool, fetchImpl, provider }: AppDeps): Fast
     }
     if (!ids.length) return reply.code(409).send({ error: 'This number is already bound or waiting for approval for those meters' })
     await auditAs(pool, req, 'binding.request', 'customer', d.customerId, { meters: d.meters.length, checks: d.checks })
+    for (const lead of ((await leadIdsFromDb(pool)) ?? []).filter((x) => x !== me.id)) {
+      await notify(pool, send, { userId: lead, category: 'sys', tone: 'vi', title: 'A number binding needs approval', body: `Requested by ${me.name}`, link: '/cust' })
+    }
     const rows = await pool.query<Row>(`${SELECT} where b.id = any($1::uuid[]) order by b.created_at`, [ids])
     return reply.code(201).send(rows.rows.map((r) => toBinding(r, null)))
   })
@@ -73,7 +87,8 @@ export const bindingRoutes = ({ env, pool, fetchImpl, provider }: AppDeps): Fast
     const r = await pool.query<Row>(
       `${SELECT} where ($1::text is null or b.status = $1) and ($2::boolean or b.requested_by = $3) order by b.created_at desc limit 200`,
       [status?.data ?? null, me.role !== 'agent', me.id])
-    return r.rows.map((x) => toBinding(x, x.decided_by))
+    const names = r.rows.some((x) => x.decided_by) ? await staffNames(env, req.session!.beverlyToken, fetchImpl, pool) : new Map<string, string>()
+    return r.rows.map((x) => toBinding(x, x.decided_by ? names.get(x.decided_by) ?? null : null))
   })
 
   app.post<{ Params: { id: string } }>('/bindings/:id/decision', { preHandler: lead }, async (req, reply) => {
@@ -83,20 +98,40 @@ export const bindingRoutes = ({ env, pool, fetchImpl, provider }: AppDeps): Fast
     const me = req.session!.user
     const cur = (await pool.query<Row>(`${SELECT} where b.id = $1`, [req.params.id])).rows[0]
     if (!cur) return reply.code(404).send({ error: 'Binding not found' })
+    const tell = async (title: string): Promise<void> => {
+      if (cur.requested_by !== me.id) await notify(pool, send, { userId: cur.requested_by, category: 'sys', tone: body.data.approve ? 'ok' : 'ye', title, body: cur.customer_name ?? cur.meter_sn, link: '/cust' })
+    }
+    // Taking a bound number away again: the number stops identifying this customer. A phone already written to the CRM stays there.
+    if (!body.data.approve && cur.status === 'applied') {
+      const r = await pool.query(`update call_centre.phone_bindings set status = 'rejected', decided_by = $2, decided_at = now(), decision_note = $3 where id = $1 and status = 'applied'`, [cur.id, me.id, body.data.note ?? 'Removed'])
+      if (!r.rowCount) return reply.code(409).send({ error: 'This request was already decided' })
+      await auditAs(pool, req, 'binding.remove', 'customer', cur.customer_id, { meter: cur.meter_sn })
+      await tell('A bound number was removed')
+      return toBinding({ ...cur, status: 'rejected', decision_note: body.data.note ?? 'Removed' }, me.name)
+    }
     if (cur.requested_by === me.id) return reply.code(403).send({ error: 'Someone else must approve your request' })
     if (!body.data.approve) {
       const r = await pool.query(`update call_centre.phone_bindings set status = 'rejected', decided_by = $2, decided_at = now(), decision_note = $3 where id = $1 and status = 'pending'`, [cur.id, me.id, body.data.note ?? null])
       if (!r.rowCount) return reply.code(409).send({ error: 'This request was already decided' })
       await auditAs(pool, req, 'binding.reject', 'customer', cur.customer_id, { meter: cur.meter_sn })
+      await tell('Your number binding was rejected')
       return toBinding({ ...cur, status: 'rejected', decision_note: body.data.note ?? null }, me.name)
     }
+    if (await takenElsewhere(phoneTail(cur.phone), cur.customer_id)) return reply.code(409).send({ error: 'This number already belongs to another customer' })
     // Approve (or retry a half-finished approval), then write to the CRM through the one narrow database function.
     const ok = await pool.query(`update call_centre.phone_bindings set status = 'approved', decided_by = $2, decided_at = now(), decision_note = $3 where id = $1 and status in ('pending','approved')`, [cur.id, me.id, body.data.note ?? null])
     if (!ok.rowCount) return reply.code(409).send({ error: 'This request was already decided' })
-    const applied = await pool.query<{ r: { result: string } }>('select call_centre.apply_phone_binding($1, $2) as r', [cur.id, me.id])
+    let applied
+    try { applied = await pool.query<{ r: { result: string } }>('select call_centre.apply_phone_binding($1, $2) as r', [cur.id, me.id]) }
+    catch (e) {
+      if (!/customer not found/.test((e as Error).message)) throw e
+      await pool.query(`update call_centre.phone_bindings set status = 'pending', decided_by = null, decided_at = null where id = $1 and status = 'approved'`, [cur.id])
+      return reply.code(409).send({ error: 'This customer has no CRM record yet, so the number cannot be bound. Add them to the CRM first.' })
+    }
     const result = applied.rows[0]?.r.result ?? null
     await auditAs(pool, req, 'binding.apply', 'customer', cur.customer_id, { meter: cur.meter_sn, crm: result })
-    await sendLoggedSms(pool, carrier, cur.phone, 'Beverly: this number is now linked to your meter. Calls from it are recognised. If this was not you, reply STOP or call us.', 'agent', me.id).catch(() => undefined)
+    await tell('Your number binding was approved')
+    await sendLoggedSms(pool, carrier, cur.phone, 'Beverly: this number is now linked to your meter. Calls from it are recognised. If this was not you, call us.', 'agent', me.id).catch(() => undefined)
     return toBinding({ ...cur, status: 'applied', crm_result: result }, me.name)
   })
 

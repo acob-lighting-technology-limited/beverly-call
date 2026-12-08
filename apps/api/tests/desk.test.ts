@@ -79,11 +79,51 @@ describe('callbacks', () => {
     expect(new Date(tomorrow.json.scheduledFor).getTime()).toBeGreaterThan(Date.now() + 3600_000)
     const start = await h.send('POST', `/api/callbacks/${id}/start`, a)
     expect(start.json).toEqual({ dialled: true })
-    expect(h.fakes.provider.calls).toEqual([{ from: '+2347000000000', to: '0902 555 0121' }])
+    expect(h.fakes.provider.calls).toEqual([{ from: '+2347000000000', to: '+2349025550121' }])
     expect((await h.pool.query<{ attempts: number }>('select attempts from call_centre.callbacks')).rows[0]!.attempts).toBe(1)
     expect((await h.send('POST', `/api/callbacks/${id}/complete`, a)).status).toBe(204)
     expect((await h.get('/api/callbacks', a)).json).toHaveLength(0)
     expect((await h.send('POST', `/api/callbacks/${id}/complete`, a)).status).toBe(404)
+  })
+
+  it('starts a callback on the browser phone and settles it when the wrap-up says it was resolved', async () => {
+    const a = await h.as('agent1@x.test')
+    await h.send('PUT', '/api/presence', a, { status: 'available', languages: ['en'] })
+    const id = (await h.send('POST', '/api/callbacks', a, { phone: '0902 555 0121', minutes: 0 })).json.id as string
+    const start = await h.send('POST', `/api/callbacks/${id}/start`, a, { via: 'browser' })
+    expect(start.status).toBe(201)
+    expect(start.json.phone).toBe('+2349025550121')
+    expect(h.fakes.provider.calls).toEqual([])   // the browser dials, not the carrier
+    expect((await h.get('/api/calls/active', a)).json).toMatchObject({ id: start.json.callId, direction: 'outbound' })
+    expect((await h.send('POST', `/api/callbacks/${id}/start`, a, { via: 'browser' })).status).toBe(409)
+    expect((await h.pool.query<{ attempts: number }>('select attempts from call_centre.callbacks')).rows[0]!.attempts).toBe(1)
+    expect((await h.send('POST', `/api/calls/${start.json.callId}/wrap-up`, a, { outcome: 'Resolved on the call' })).status).toBe(204)
+    expect((await h.get('/api/callbacks', a)).json).toHaveLength(0)
+  })
+
+  it('keeps the callback open when nobody answered', async () => {
+    const a = await h.as('agent1@x.test')
+    await h.send('PUT', '/api/presence', a, { status: 'available', languages: ['en'] })
+    const id = (await h.send('POST', '/api/callbacks', a, { phone: '0902 555 0121', minutes: 0 })).json.id as string
+    const start = await h.send('POST', `/api/callbacks/${id}/start`, a, { via: 'browser' })
+    await h.send('POST', '/api/softphone/report', a, { stage: 'line_open', reason: 'after 2 s, without a ringing signal' })
+    expect((await h.send('POST', `/api/calls/${start.json.callId}/wrap-up`, a, { outcome: 'No answer' })).status).toBe(204)
+    expect((await h.get('/api/callbacks', a)).json).toHaveLength(1)
+    expect((await h.pool.query<{ body: string }>('select body from call_centre.call_notes')).rows[0]!.body).toBe('Browser line opened after 2 s, without a ringing signal')
+  })
+
+  it('keeps one callback per number, and one agent cannot work another agent’s callback', async () => {
+    const a = await h.as('agent1@x.test'); const b = await h.as('agent2@x.test')
+    const missed = async (session: string) => {
+      await hook(h, '/api/webhooks/at/voice', { sessionId: session, isActive: '1', direction: 'inbound', callerNumber: '+2348035550142' })
+      await hook(h, '/api/webhooks/at/voice', { sessionId: session, isActive: '1', direction: 'inbound', callerNumber: '+2348035550142', dtmfDigits: '1' })
+    }
+    await missed('one'); await missed('two')
+    expect((await h.pool.query('select 1 from call_centre.callbacks')).rowCount).toBe(1)
+    const id = (await h.send('POST', '/api/callbacks', a, { phone: '0902 555 0121', minutes: 0 })).json.id as string
+    expect((await h.send('POST', `/api/callbacks/${id}/complete`, b)).status).toBe(404)
+    const moved = await h.send('POST', `/api/callbacks/${id}/reschedule`, a, { minutes: 30, lastOutcome: 'Line busy', note: 'after 4pm' })
+    expect(moved.json).toMatchObject({ lastOutcome: 'Line busy', note: 'after 4pm' })
   })
 
   it('calendar counts callbacks per day', async () => {

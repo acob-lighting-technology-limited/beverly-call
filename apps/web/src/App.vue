@@ -20,6 +20,7 @@ import { useSoftphone } from '@/stores/softphone'
 import { autoFloat, clearRinging, refreshFloat, showRinging } from '@/lib/call-alerts'
 import { startRingtone, stopRingtone, unlockAudio } from '@/lib/ringtone'
 import IncomingCallScreen from '@/components/IncomingCallScreen.vue'
+import OutgoingCallScreen from '@/components/OutgoingCallScreen.vue'
 import { useToast } from '@/stores/toast'
 import { useUi } from '@/stores/ui'
 import { DEFAULT_SCREEN, GROUPS } from '@/lib/roles'
@@ -72,7 +73,7 @@ watch(() => softphone.ringing, (from) => {
   void showRinging(from, settings.p.sounds && settings.p.ringtone === 'device')
 })
 document.addEventListener('pointerdown', unlockAudio, { once: true })
-watch(() => [softphone.state, softphone.ringing, softphone.dialling, softphone.connected], refreshFloat)
+watch(() => [softphone.state, softphone.ringing, softphone.dialling, softphone.connected, softphone.outgoing?.stage], refreshFloat)
 /* In a call: float by itself when the agent switches away, and warn before closing, which would cut the call. */
 watch(() => softphone.busy, (busy) => autoFloat(softphone, busy))
 /* Answer or Decline pressed on the system notification. Only the tab that is ringing reacts. */
@@ -82,12 +83,19 @@ navigator.serviceWorker?.addEventListener('message', (e: MessageEvent<{ type?: s
 })
 
 /* ---- Call pill: shown on every screen except the call screen while a call is live ---- */
-const live = ref<{ name: string; startedAt: string } | null>(null)
+const live = ref<{ name: string; startedAt: string; direction?: string } | null>(null)
+/** An outgoing call has no length to show until it is picked up. */
+const pillTime = computed(() => {
+  if (live.value?.direction !== 'outbound') return clock(pillSecs.value)
+  const at = softphone.outgoing?.answeredAt
+  // pillSecs ticks each second, which is what re-runs this.
+  return at && pillSecs.value >= 0 ? clock(Math.max(0, Math.floor((Date.now() - at) / 1000))) : ''
+})
 const pillSecs = ref(0)
 let pillTimer = 0
 async function checkLive(): Promise<void> {
   if (!session.user || !takesCalls.value || document.hidden) return
-  try { live.value = await api<{ name: string; startedAt: string } | null>('/calls/active') } catch { /* keep last */ }
+  try { live.value = await api<{ name: string; startedAt: string; direction?: string } | null>('/calls/active') } catch { /* keep last */ }
 }
 onMounted(() => {
   void checkLive()
@@ -196,12 +204,13 @@ const toggleMenu = () => ui.toggle('menu')
     <AppNav />
     <main id="main" class="views" tabindex="-1"><RouterView v-slot="{ Component }"><component :is="Component" class="view on" /></RouterView></main>
 
-    <button v-if="live && !inCall" id="pin" class="on" @click="router.push('/call')"><Icon name="phone" /><span>On call {{ clock(pillSecs) }}, {{ live.name }}</span></button>
+    <button v-if="live && !inCall" id="pin" class="on" @click="router.push('/call')"><Icon name="phone" /><span>On call<template v-if="pillTime"> {{ pillTime }}</template>, {{ live.name }}</span></button>
   </div>
 
   <PresenceBar v-if="showShell && !inCall && ui.panel !== 'menu' && ui.panel !== 'notifications'" />
   <SearchPanel /><SettingsPanel /><InboxPanels />
   <IncomingCallScreen />
+  <OutgoingCallScreen v-if="showShell" />
   <div class="tt" :class="{ on: !!toast.message }" role="status">{{ toast.message }}</div>
 
   <SessionLock v-if="locked" @continue="unlock" @sign-out="signOut" />

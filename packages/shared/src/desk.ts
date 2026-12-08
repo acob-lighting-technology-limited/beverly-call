@@ -107,6 +107,7 @@ export const createCallbackSchema = z.object({
 export const callbackFullSchema = z.object({
   id: z.string(), time: z.string(), name: z.string(), language: z.string(), status: z.enum(['Overdue', 'Due', 'Later']),
   phone: z.string(), reason: z.string().nullable(), attempts: z.number().int(), scheduledFor: z.string(),
+  lastOutcome: z.string().nullable(), note: z.string().nullable(),
 })
 export type CallbackFull = z.infer<typeof callbackFullSchema>
 
@@ -331,5 +332,5 @@ export const contactSchema = z.object({
 })
 export const dialSchema = z.object({ phone: z.string().trim().min(7).max(20) })
 export type Contact = { id: string; name: string; phone: string; organisation: string | null; note: string | null; updatedAt: string }
-export const phoneReportSchema = z.object({ stage: z.enum(['call_failed', 'registration_failed']), code: z.string().max(40).optional(), reason: z.string().max(200).optional() })
+export const phoneReportSchema = z.object({ stage: z.enum(['call_failed', 'registration_failed', 'line_open']), code: z.string().max(40).optional(), reason: z.string().max(200).optional() })
 export type WaitingCallers = { count: number; since: string | null }

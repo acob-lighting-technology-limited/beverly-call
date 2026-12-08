@@ -21,6 +21,18 @@ const SILENCE = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+A
 const DIAL_ACK_MS = 20_000
 
 /**
+ * An outgoing call as the agent sees it. `open` means the phone service has opened the audio line: it does not tell the
+ * browser when the person picks up, so the agent confirms that (`answered`).
+ */
+export interface Outgoing {
+  number: string
+  stage: 'calling' | 'ringing' | 'open' | 'answered' | 'ended' | 'failed'
+  startedAt: number
+  answeredAt: number | null
+  minimised: boolean
+}
+
+/**
  * The agent's phone in the browser (Africa's Talking WebRTC client). It lives in a store, not a screen, so a call rings
  * wherever the agent is. Audio is handled by the carrier's SDK; this tracks what is happening and passes controls on.
  */
@@ -34,6 +46,12 @@ export const useSoftphone = defineStore('softphone', () => {
   const ended = ref(0)
   const busy = computed(() => !!ringing.value || dialling.value || connected.value)
 
+  const outgoing = ref<Outgoing | null>(null)
+  /** The last outgoing call ended before anyone was marked as answering, so wrap-up suggests "No answer". */
+  const unanswered = ref(false)
+  const muted = ref(false)
+  const held = ref(false)
+
   let client: AtClient | null = null
   let wanted = false
   let attempts = 0
@@ -45,7 +63,8 @@ export const useSoftphone = defineStore('softphone', () => {
   const failure = ref<string | null>(null)
   let ack: ReturnType<typeof setTimeout> | undefined
 
-  function reset(): void { clearTimeout(ack); ringing.value = null; dialling.value = false; connected.value = false }
+  function reset(): void { clearTimeout(ack); ringing.value = null; dialling.value = false; connected.value = false; muted.value = false; held.value = false }
+  const stage = (s: Outgoing['stage']): void => { if (outgoing.value) outgoing.value = { ...outgoing.value, stage: s } }
 
   /** Keeps the phone service's answer with the call, so a failure can be read afterwards in the call log. */
   function report(stage: string, r?: Partial<PhoneReply>): void {
@@ -55,11 +74,14 @@ export const useSoftphone = defineStore('softphone', () => {
     if (!dialling.value) return
     failure.value = `The call did not go through: ${r.reason ?? 'no answer from the phone service'}${r.code ? ` (${r.code})` : ''}`
     report('call_failed', r)
+    unanswered.value = true
+    stage('failed')
     try { client?.hangup() } catch { /* nothing to hang up */ }
     reset()
   }
   function heard(r: PhoneReply): void {
     if (r.event === 'calling' || r.event === 'progress' || r.event === 'accepted') clearTimeout(ack)
+    if (r.event === 'progress' && outgoing.value?.stage === 'calling') stage('ringing')
     if (r.failed && r.event === 'registration_failed') report('registration_failed', r)
     else if (r.failed) failDial(r)
     else if (r.event === 'hangup' && dialling.value && !connected.value) failDial(r)
@@ -71,6 +93,10 @@ export const useSoftphone = defineStore('softphone', () => {
     clearTimeout(watchdog)
     try { client?.destroy?.() } catch { /* already closed */ }
     client = null
+    // A call still being placed when the connection drops stays on screen as failed, so it can be tried again.
+    const o = outgoing.value
+    if (!wanted || (o?.answeredAt && busy.value)) outgoing.value = null
+    else if (o && busy.value) { unanswered.value = true; failure.value = 'The call did not go through: the phone connection dropped'; stage('failed') }
     reset()
   }
 
@@ -100,8 +126,23 @@ export const useSoftphone = defineStore('softphone', () => {
       on('closed', reconnect)
       on('incomingcall', (p) => { ringing.value = p?.from ?? 'Unknown caller' })
       on('calling', () => { dialling.value = true })
-      on('callaccepted', () => { clearTimeout(ack); ringing.value = null; dialling.value = false; connected.value = true })
-      on('hangup', () => { const had = connected.value || dialling.value; reset(); if (had) ended.value++ })
+      on('callaccepted', () => {
+        clearTimeout(ack); ringing.value = null; dialling.value = false; connected.value = true
+        const o = outgoing.value
+        if (!o || o.stage === 'open' || o.answeredAt) return
+        report('line_open', { reason: `after ${Math.round((Date.now() - o.startedAt) / 1000)} s, ${o.stage === 'ringing' ? 'with' : 'without'} a ringing signal` })
+        stage('open')
+      })
+      on('hangup', () => {
+        const had = connected.value || dialling.value
+        reset()
+        if (!had) return
+        const o = outgoing.value
+        unanswered.value = !!o && !o.answeredAt
+        if (o?.answeredAt) outgoing.value = null
+        else stage('ended')
+        ended.value++
+      })
     } catch {
       if (mine === generation) reconnect()
     }
@@ -110,8 +151,11 @@ export const useSoftphone = defineStore('softphone', () => {
   function start(): void { if (wanted) return; wanted = true; attempts = 0; void connect() }
   function stop(): void { wanted = false; drop(); state.value = 'off' }
 
-  const call = (number: string): boolean => {
+  /** `internal` is a call to our own line (taking a caller off hold), which has no one to ring. */
+  const call = (number: string, opts: { internal?: boolean } = {}): boolean => {
     if (!client || state.value !== 'ready' || busy.value) return false
+    outgoing.value = opts.internal ? null : { number: toDialable(number), stage: 'calling', startedAt: Date.now(), answeredAt: null, minimised: false }
+    unanswered.value = false
     dialling.value = true
     failure.value = null
     ack = setTimeout(() => failDial({}), DIAL_ACK_MS)
@@ -119,10 +163,25 @@ export const useSoftphone = defineStore('softphone', () => {
     return true
   }
   const answer = (): void => client?.answer()
-  const hangup = (): void => { if (busy.value) client?.hangup() }
-  const setMuted = (v: boolean): void => { if (connected.value) { if (v) client?.mute(); else client?.unmute() } }
-  const setHeld = (v: boolean): void => { if (connected.value) { if (v) client?.hold(); else client?.unhold() } }
+  /** The library throws if its connection has already gone; there is nothing left to hang up then. */
+  const endLine = (): void => { try { client?.hangup() } catch { /* already gone */ } }
+  const hangup = (): void => { if (busy.value) endLine() }
+  const setMuted = (v: boolean): void => { muted.value = v; if (connected.value) { if (v) client?.mute(); else client?.unmute() } }
+  const setHeld = (v: boolean): void => { held.value = v; if (connected.value) { if (v) client?.hold(); else client?.unhold() } }
   const dtmf = (k: string): void => { if (connected.value) client?.dtmf(k) }
 
-  return { failure, state, ringing, dialling, connected, ended, busy, start, stop, call, answer, hangup, setMuted, setHeld, dtmf }
+  const theyAnswered = (): void => {
+    if (outgoing.value && connected.value) outgoing.value = { ...outgoing.value, stage: 'answered', answeredAt: Date.now() }
+  }
+  const minimise = (v: boolean): void => { if (outgoing.value) outgoing.value = { ...outgoing.value, minimised: v } }
+  /** Leaves the outgoing screen for wrap-up, hanging up first if the call is still going. */
+  const finishOutgoing = (): void => {
+    if (!outgoing.value) return
+    unanswered.value = !outgoing.value.answeredAt
+    outgoing.value = null
+    if (busy.value) { endLine(); reset() }
+    ended.value++
+  }
+
+  return { outgoing, unanswered, muted, held, theyAnswered, minimise, finishOutgoing, failure, state, ringing, dialling, connected, ended, busy, start, stop, call, answer, hangup, setMuted, setHeld, dtmf }
 })

@@ -20,7 +20,7 @@ async function take(): Promise<void> {
   if (phone.state !== 'ready' || phone.busy) { toast.show('The browser phone is not ready'); return }
   try {
     const next = await api<{ phone: string }>('/calls/next', { method: 'POST' })
-    if (!phone.call(next.phone)) toast.show('The browser phone is not ready')
+    if (!phone.call(next.phone, { internal: true })) toast.show('The browser phone is not ready')
     emit('taken')
   } catch (e) { toast.show(e instanceof Error ? e.message : 'Could not take the caller') }
   await check()
