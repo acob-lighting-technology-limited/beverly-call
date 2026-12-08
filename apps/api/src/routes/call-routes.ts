@@ -1,12 +1,12 @@
 import type { FastifyPluginAsync } from 'fastify'
-import { CALL_ALERT, outagesSchema, transferSchema, noteSchema, wrapUpSchema, languageSchema, type ActiveCall, type CallNote, type PlacedCall } from '@beverly-call/shared'
+import { CALL_ALERT, outagesSchema, transferSchema, noteSchema, wrapUpSchema, languageSchema, dialSchema, type WaitingCallers, type ActiveCall, type CallNote, type PlacedCall } from '@beverly-call/shared'
 import type { AppDeps } from '../app.js'
 import { requireCallTaker } from '../auth/guards.js'
 import { contactNames } from './contact-routes.js'
 import { auditAs } from '../audit/audit-request.js'
 import { BeverlyError, phoneTail } from '../beverly/beverly-api.js'
 import { beverlyData } from '../beverly/beverly-data.js'
-import { ProviderUnavailable } from '../telephony/provider.js'
+import { ProviderUnavailable, toE164 } from '../telephony/provider.js'
 import { createCarrier } from '../telephony/index.js'
 import { clientNameFor } from './presence-routes.js'
 import { notify, webPushSender } from '../notify/notify.js'
@@ -28,6 +28,53 @@ export const callRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): F
       'select id, caller_number, started_at, language, customer_ref, meter_number, customer_name, agent_crm_id from call_centre.calls where id = $1 and agent_crm_id = $2', [callId, userId])
     return r.rows[0] ?? null
   }
+
+  /** The live audio to move, when there is any: calls dialled on the agent's own phone have none. */
+  const liveLeg = async (callId: string): Promise<{ sessionId: string; leg: 'caller' | 'callee' } | null> => {
+    const r = await pool.query<{ at_session_id: string; direction: string; ended_at: Date | null }>('select at_session_id, direction, ended_at from call_centre.calls where id = $1', [callId])
+    const x = r.rows[0]
+    if (!x || x.ended_at || x.at_session_id.startsWith('out-')) return null
+    return { sessionId: x.at_session_id, leg: x.direction === 'outbound' ? 'caller' : 'callee' }
+  }
+
+  const WAITING = `queue = 'waiting' and agent_crm_id is null and ended_at is null and started_at > now() - interval '5 minutes'
+                   and language = any(select unnest(languages) from call_centre.agent_presence where agent_crm_id = $1)`
+
+  /** Callers on hold who speak one of my languages. */
+  app.get('/calls/waiting', { preHandler: agent }, async (req): Promise<WaitingCallers> => {
+    const r = await pool.query<{ n: string; since: Date | null }>(`select count(*) n, min(started_at) since from call_centre.calls where ${WAITING}`, [req.session!.user.id])
+    return { count: Number(r.rows[0]?.n ?? 0), since: r.rows[0]?.since?.toISOString() ?? null }
+  })
+
+  /** Claim the longest-waiting caller. The browser then rings our own number, which the carrier bridges to them. */
+  app.post('/calls/next', { preHandler: agent }, async (req, reply) => {
+    const me = req.session!.user.id
+    if (!env.AT_VIRTUAL_NUMBER) return reply.code(503).send({ error: 'The phone line is not set up' })
+    const r = await pool.query<{ id: string }>(
+      `update call_centre.calls set agent_crm_id = $1, queue = 'dequeue', answered_at = now()
+       where id = (select id from call_centre.calls where ${WAITING} order by started_at limit 1)
+         and agent_crm_id is null and not exists (select 1 from call_centre.calls where agent_crm_id = $1 and ended_at is null)
+       returning id`, [me])
+    if (!r.rows[0]) return reply.code(409).send({ error: 'No caller is waiting, or you are already on a call.' })
+    await pool.query(`update call_centre.agent_presence set status = 'busy' where agent_crm_id = $1`, [me])
+    await auditAs(pool, req, 'call.take_waiting', 'call', r.rows[0].id)
+    return { callId: r.rows[0].id, phone: env.AT_VIRTUAL_NUMBER }
+  })
+
+  /** Send the live caller on to an outside number, such as a field engineer. Nigerian numbers only. */
+  app.post<{ Params: { id: string } }>('/calls/:id/transfer-number', { preHandler: agent, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const body = dialSchema.safeParse(req.body)
+    const phone = body.success ? toE164(body.data.phone) : ''
+    if (!/^\+234\d{7,10}$/.test(phone)) return reply.code(422).send({ error: 'Enter a Nigerian phone number.' })
+    const me = req.session!.user
+    if (!(await owned(req.params.id, me.id))) return reply.code(404).send({ error: 'Call not found' })
+    const live = await liveLeg(req.params.id)
+    if (!live || !carrier.transferCall) return reply.code(409).send({ error: 'There is no live call to transfer.' })
+    try { await carrier.transferCall(live.sessionId, { number: phone }, live.leg) }
+    catch (e) { if (e instanceof ProviderUnavailable) return reply.code(502).send({ error: 'The phone network refused the transfer.' }); throw e }
+    await auditAs(pool, req, 'call.transfer_number', 'call', req.params.id)
+    return reply.code(204).send()
+  })
 
   app.get('/calls/active', { preHandler: agent }, async (req): Promise<ActiveCall | null> => {
     const me = req.session!.user
@@ -134,8 +181,17 @@ export const callRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): F
     if (body.data.toAgentId === me.id) return reply.code(400).send({ error: 'You cannot transfer to yourself' })
     // The target must be free and the claim is atomic, so two agents cannot receive the same transfer.
     const claim = await pool.query(
-      `update call_centre.agent_presence set status = 'busy' where agent_crm_id = $1 and status = 'available' and last_seen > now() - interval '90 seconds' returning name`, [body.data.toAgentId])
+      `update call_centre.agent_presence set status = 'busy' where agent_crm_id = $1 and status = 'available' and last_seen > now() - interval '90 seconds' returning client_name`, [body.data.toAgentId])
     if (!claim.rowCount) return reply.code(409).send({ error: 'That agent is not available' })
+    const live = await liveLeg(call.id)
+    if (live && carrier.transferCall) {
+      try { await carrier.transferCall(live.sessionId, { clientName: (claim.rows[0] as { client_name: string }).client_name }, live.leg) }
+      catch (e) {
+        if (!(e instanceof ProviderUnavailable)) throw e
+        await pool.query(`update call_centre.agent_presence set status = 'available' where agent_crm_id = $1`, [body.data.toAgentId])
+        return reply.code(502).send({ error: 'The phone network refused the transfer.' })
+      }
+    }
     await pool.query('update call_centre.calls set agent_crm_id = $2, transferred_from = $3 where id = $1', [call.id, body.data.toAgentId, me.id])
     await pool.query(`update call_centre.agent_presence set status = 'acw' where agent_crm_id = $1`, [me.id])
     await notify(pool, send, { userId: body.data.toAgentId, category: 'sys', tone: 'ok', title: body.data.warm ? CALL_ALERT.warmTransfer : CALL_ALERT.transferred, body: call.caller_number, link: '/call', urgent: true })

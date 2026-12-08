@@ -327,3 +327,4 @@ export const contactSchema = z.object({
 })
 export const dialSchema = z.object({ phone: z.string().trim().min(7).max(20) })
 export type Contact = { id: string; name: string; phone: string; organisation: string | null; note: string | null; updatedAt: string }
+export type WaitingCallers = { count: number; since: string | null }

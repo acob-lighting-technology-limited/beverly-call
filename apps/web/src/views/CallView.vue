@@ -8,6 +8,7 @@ import Modal from '@/components/Modal.vue'
 import CallDesk from '@/components/CallDesk.vue'
 import BindNumberModal from '@/components/BindNumberModal.vue'
 import ContactModal from '@/components/ContactModal.vue'
+import WaitingCallers from '@/components/WaitingCallers.vue'
 import { api } from '@/lib/api'
 import { clock, shortDate } from '@/lib/format'
 import { maskPhone } from '@/lib/mask'
@@ -99,6 +100,12 @@ async function togglePopup(p: 'keypad' | 'transfer'): Promise<void> {
   if (popup.value === 'keypad') dialled.value = ''
 }
 function press(k: string): void { dialled.value += k; playDtmf(k, settings.p.sounds); phone.dtmf(k) }
+const outside = ref('')
+async function transferOut(): Promise<void> {
+  if (!call.value) return
+  try { await api(`/calls/${call.value.id}/transfer-number`, { method: 'POST', body: JSON.stringify({ phone: outside.value }) }); toast.show('Call transferred'); popup.value = null; outside.value = '' }
+  catch (e) { toast.show(e instanceof Error ? e.message : 'Could not transfer the call') }
+}
 async function transfer(agentId: string, name: string, warm: boolean): Promise<void> {
   if (!call.value) return
   try { await api(`/calls/${call.value.id}/transfer`, { method: 'POST', body: JSON.stringify({ toAgentId: agentId, warm }) }); toast.show(warm ? `Warm transfer to ${name}` : `Transferred to ${name}`); popup.value = null; talked.value = false; call.value = null; await load() }
@@ -128,6 +135,7 @@ const onTouchEnd = (e: TouchEvent) => { if (touchY - e.changedTouches[0]!.client
 
 <template>
   <section id="call" :class="{ hold: held }">
+    <WaitingCallers @taken="load" />
     <div class="cf" @touchstart.passive="onTouchStart" @touchend="onTouchEnd">
       <div class="ct"><span v-if="call?.direction === 'outbound' && !talked" class="rec rec-off" title="Not recorded unless you call from this browser.">Outgoing</span><span v-else class="rec">REC</span></div>
       <div v-if="loading" class="mid"><div class="sub">Checking for your active call…</div></div>
@@ -166,6 +174,7 @@ const onTouchEnd = (e: TouchEvent) => { if (touchY - e.changedTouches[0]!.client
               <span><button :aria-label="`Warm transfer to ${a.name}, talk first`" title="Warm transfer, talk first" @click="transfer(a.agentId, a.name, true)"><Icon name="phone" /></button>
                 <button :aria-label="`Transfer to ${a.name} now`" title="Transfer now" @click="transfer(a.agentId, a.name, false)"><Icon name="fwd" /></button></span></div>
             <p v-if="!colleagues.length" style="color: var(--mut); margin: 6px">No colleague is free right now.</p>
+            <form class="row" @submit.prevent="transferOut"><input v-model="outside" type="tel" aria-label="Outside number" placeholder="Outside number" maxlength="20" /><button type="submit" :disabled="!outside.trim()">Transfer</button></form>
           </template>
         </div>
         <div class="ctl">

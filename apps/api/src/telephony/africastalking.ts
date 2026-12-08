@@ -15,7 +15,10 @@ const rawEvent = z.object({
   callerNumber: z.string().min(3).max(80),
   clientDialedNumber: z.string().max(80).optional(),
   durationInSeconds: z.coerce.number().int().min(0).default(0),
-  recordingUrl: z.string().url().optional(),
+  // AT sends an empty string when nothing was recorded.
+  recordingUrl: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
+  hangupCause: z.string().max(64).optional(),
+  dialDurationInSeconds: z.coerce.number().int().min(0).optional().catch(undefined),
   dtmfDigits: z.string().max(8).optional(),
   amount: z.string().max(32).optional(),
 })
@@ -37,6 +40,7 @@ export function parseCallEvent(body: unknown, username?: string): CallEvent | nu
     ...(fromClient ? { fromClient, dialledNumber: e.clientDialedNumber } : {}),
     sessionId: e.sessionId, active: e.isActive === '1', direction: e.direction, callerNumber: e.callerNumber,
     durationSeconds: e.durationInSeconds, recordingUrl: e.recordingUrl, dtmfDigits: e.dtmfDigits, costNgn: parseAmount(e.amount),
+    hangupCause: e.hangupCause || undefined, talkSeconds: e.dialDurationInSeconds,
   }
 }
 
@@ -51,15 +55,29 @@ const esc = (s: string) => s.replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&g
 
 /** The CallAction as Africa's Talking voice XML. */
 export function renderAction(a: CallAction, username?: string, audio?: PromptAudio): string {
-  const speak = (key: 'menu' | 'hold' | 'noAgent', language?: LanguageCode): string => {
+  const speak = (key: 'menu' | 'hold' | 'noAgent' | 'voicemail' | 'thanks', language?: LanguageCode): string => {
     const url = recordingFor(audio, key, language)
     return url ? `<Play url="${esc(url)}"/>` : `<Say>${PROMPTS[key]}</Say>`
+  }
+  const ringback = (language?: LanguageCode): string => {
+    const url = recordingFor(audio, 'ringback', language)
+    return url ? ` ringbackTone="${esc(url)}"` : ''
   }
   switch (a.kind) {
     case 'language_menu':
       return `${XML}<Response><GetDigits timeout="15" numDigits="1" callbackUrl="${esc(a.callbackUrl)}">${speak('menu')}</GetDigits>${a.fallbackUrl ? `<Redirect>${esc(a.fallbackUrl)}</Redirect>` : `<Say>${PROMPTS.noChoice}</Say>`}</Response>`
     case 'dial_agent':
-      return `${XML}<Response>${speak('hold', a.language)}<Dial phoneNumbers="${esc(username ? `${username}.${a.clientName}` : a.clientName)}" record="true"${a.callerId ? ` callerId="${esc(a.callerId)}"` : ''}/></Response>`
+      return `${XML}<Response>${speak('hold', a.language)}<Dial phoneNumbers="${esc(username ? `${username}.${a.clientName}` : a.clientName)}" record="true"${a.callerId ? ` callerId="${esc(a.callerId)}"` : ''}${ringback(a.language)}/>${a.missedUrl ? `<Redirect>${esc(a.missedUrl)}</Redirect>` : ''}</Response>`
+    case 'queue': {
+      const music = recordingFor(audio, 'queue', a.language)
+      return `${XML}<Response>${speak('hold', a.language)}<Enqueue name="${esc(a.name)}" maxQueueTime="120"${music ? ` holdMusic="${esc(music)}"` : ''}/><Redirect>${esc(a.timeoutUrl)}</Redirect></Response>`
+    }
+    case 'dequeue':
+      return `${XML}<Response><Dequeue name="${esc(a.name)}" phoneNumber="${esc(a.number)}"/></Response>`
+    case 'voicemail':
+      return `${XML}<Response><Record finishOnKey="#" maxLength="120" timeout="10" trimSilence="true" playBeep="true" callbackUrl="${esc(a.callbackUrl)}">${speak('voicemail', a.language)}</Record></Response>`
+    case 'thanks':
+      return `${XML}<Response>${speak('thanks', a.language)}</Response>`
     case 'dial_number':
       return `${XML}<Response><Dial phoneNumbers="${esc(a.number)}" record="true"${a.callerId ? ` callerId="${esc(a.callerId)}"` : ''}/></Response>`
     case 'reject':
@@ -75,6 +93,7 @@ export function africasTalkingWebhooks(secret: string | undefined, username?: st
   return {
     id: 'at',
     heartbeatName: 'africastalking',
+    canHold: true,
     authorised: (req) => secretMatches(secretFrom(req), secret),
     parseCall: (body) => parseCallEvent(body, username),
     parseSms: parseSmsEvent,
@@ -115,8 +134,21 @@ export function africasTalkingProvider(env: Env, f: FetchLike = fetch): Communic
         body: form({ username: c.user, from: toE164(from), to: toE164(to) }),
       })
       if (!r.ok) throw new ProviderUnavailable(`Call failed (${r.status})`)
-      const body = (await r.json()) as { entries?: { sessionId?: string }[] }
-      return { ref: body.entries?.[0]?.sessionId ?? null }
+      const body = (await r.json()) as { entries?: { sessionId?: string; status?: string }[]; errorMessage?: string }
+      const entry = body.entries?.[0]
+      // The request can succeed while the call is refused (InsufficientCredit, InvalidPhoneNumber, DestinationNotSupported).
+      if (!entry || (entry.status && entry.status !== 'Queued')) throw new ProviderUnavailable(`Call not placed: ${entry?.status ?? body.errorMessage ?? 'no reply'}`)
+      return { ref: entry.sessionId ?? null }
+    },
+    async transferCall(sessionId, to, callLeg) {
+      const c = need()
+      const phoneNumber = 'number' in to ? toE164(to.number) : `${c.user}.${to.clientName}`
+      const r = await f('https://voice.africastalking.com/callTransfer', {
+        method: 'POST', headers: { apiKey: c.key, accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
+        body: form({ sessionId, phoneNumber, callLeg }),
+      })
+      const text = await r.text()
+      if (!r.ok || !/success/i.test(text)) throw new ProviderUnavailable(`Transfer failed (${r.status})`)
     },
     async webrtcToken(clientName, ttlSeconds) {
       const c = need()

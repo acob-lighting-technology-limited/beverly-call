@@ -33,3 +33,4 @@
 :root[data-pal=pue] body,:root[data-pal=pue] body::before{background:var(--page)}
 :root[data-pal=pue] .app{background:var(--page)}
 :root[data-pal=pue][data-theme=dark] .subnav a.on{background:var(--yel);color:var(--on-accent)}
+:root[data-pal=pue] #call,:root[data-pal=pue] #call .cf{background:var(--page)}

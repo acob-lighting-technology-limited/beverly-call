@@ -25,6 +25,9 @@ export interface CallEvent {
   /** Set when the call was placed by one of our browser softphones: its client name, and the number it asked for. */
   fromClient?: string
   dialledNumber?: string
+  /** Final report only: why the call ended, and how long the agent leg was connected. */
+  hangupCause?: string
+  talkSeconds?: number
 }
 
 /** An incoming text message. */
@@ -33,7 +36,11 @@ export interface SmsEvent { from: string; text: string }
 /** What the routing logic wants the carrier to do next. */
 export type CallAction =
   | { kind: 'language_menu'; callbackUrl: string; fallbackUrl?: string }
-  | { kind: 'dial_agent'; clientName: string; callerId?: string; language?: LanguageCode }
+  | { kind: 'dial_agent'; clientName: string; callerId?: string; language?: LanguageCode; missedUrl?: string }
+  | { kind: 'queue'; name: string; language?: LanguageCode; timeoutUrl: string }
+  | { kind: 'dequeue'; number: string; name: string }
+  | { kind: 'voicemail'; callbackUrl: string; language?: LanguageCode }
+  | { kind: 'thanks'; language?: LanguageCode }
   | { kind: 'dial_number'; number: string; callerId?: string }
   | { kind: 'no_agent'; language?: LanguageCode }
   | { kind: 'reject' }
@@ -49,6 +56,8 @@ export interface CarrierWebhooks {
   readonly id: string
   /** Value stored in call_centre.webhook_heartbeat.provider. */
   readonly heartbeatName: string
+  /** The carrier can hold callers in a queue, take voicemail and carry on when an agent does not answer. */
+  readonly canHold?: boolean
   /** Shared secret (or signature) check. Webhooks are refused when this returns false. */
   authorised(req: WebhookRequest): boolean
   parseCall(body: unknown): CallEvent | null

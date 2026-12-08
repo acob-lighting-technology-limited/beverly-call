@@ -14,7 +14,7 @@ export function promptAudio(base?: string, files?: string): PromptAudio | undefi
   return { base: base.replace(/\/$/, ''), files: new Set(files.split(',').map((f) => f.trim()).filter(Boolean)) }
 }
 /** The recording for a prompt in the caller's language, or undefined to speak the English text. */
-export function recordingFor(audio: PromptAudio | undefined, key: 'menu' | 'hold' | 'noAgent', language?: LanguageCode): string | undefined {
+export function recordingFor(audio: PromptAudio | undefined, key: 'menu' | 'hold' | 'noAgent' | 'voicemail' | 'thanks' | 'ringback' | 'queue', language?: LanguageCode): string | undefined {
   const file = key === 'menu' ? 'menu' : `${language ?? 'en'}/${key}`
   return audio?.files.has(file) ? `${audio.base}/${file}.mp3` : undefined
 }
@@ -25,4 +25,6 @@ export const PROMPTS = {
   noChoice: 'We did not get your choice. Goodbye.',
   hold: 'Please hold while we connect you.',
   noAgent: 'All of our agents are busy. We have saved your number and will call you back shortly. Thank you for calling A C O B Lighting.',
+  voicemail: 'All of our agents are busy. Please leave your name and message after the beep, then press the hash key. We will call you back.',
+  thanks: 'Thank you. We will call you back shortly.',
 } as const

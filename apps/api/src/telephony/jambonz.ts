@@ -62,6 +62,9 @@ export function renderAction(a: CallAction, ev: CallEvent, agentDomain: string |
       return [{ verb: 'dial', answerOnBridge: true, ...(a.callerId ? { callerId: a.callerId } : {}), target: [{ type: 'phone', number: a.number }] }]
     case 'reject':
       return [{ verb: 'hangup' }]
+    // Jambonz is not asked to hold or record messages (canHold is unset); these keep the switch complete.
+    case 'queue': case 'dequeue': case 'voicemail': case 'thanks':
+      return []
     case 'no_agent':
       return [speak('noAgent', a.language), { verb: 'hangup' }]
     case 'nothing':

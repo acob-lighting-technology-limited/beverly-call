@@ -450,6 +450,10 @@ Type a number to call|Tẹ nọ́mbà láti pè|Rubuta lambar kira|Dee nọmba �
 Search by name, organisation or number|Wá nípa orúkọ, ilé iṣẹ́ tàbí nọ́mbà|Bincika da suna, kamfani ko lamba|Chọọ site na aha, nzukọ ma ọ bụ nọmba
 No contacts yet|Kò sí olùbásọ̀rọ̀ síbẹ̀|Babu lambobi tukuna|Enwebeghị kọntaktị
 Visible to supervisors. Switch on Take calls to be rung.|Àwọn alábòójútó lè rí ọ. Tan Gba ìpè láti gba ìpè.|Masu kula suna gani. Kunna Ɗauki kira don a kira ka.|Ndị nlekọta na-ahụ gị. Gbanye Nara oku ka akpọọ gị.
+Outside number|Nọ́mbà ìta|Lambar waje|Nọmba mpụga
+Call transferred|A ti gbé ìpè lọ|An tura kiran|Ebufela oku ahụ
+1 caller waiting. Take the call|Ẹni 1 ń dúró. Gba ìpè náà|Mai kira 1 yana jira. Ɗauki kiran|Otu onye na-eche. Nara oku ahụ
+{0} callers waiting. Take the next|Àwọn {0} ń dúró. Gba èyí tó kàn|Masu kira {0} suna jira. Ɗauki na gaba|Mmadụ {0} na-eche. Nara onye ọzọ
 Save|Fi pamọ́|Ajiye|Chekwaa
 Open cases|Àwọn ọ̀ràn tó ṣí|Matsalolin da ke buɗe|Okwu mepere emepe
 Customer|Oníbàárà|Abokin ciniki|Onye ahịa

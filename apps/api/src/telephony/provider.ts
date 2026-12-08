@@ -4,6 +4,8 @@ export interface CommunicationsProvider {
   sendSms(to: string, text: string): Promise<{ ref: string | null; status: string }>
   makeCall(from: string, to: string): Promise<{ ref: string | null }>
   webrtcToken(clientName: string, ttlSeconds: number): Promise<{ token: string; clientName: string }>
+  /** Move the audio of a live two-party call. `to` is a number or a browser phone name; `leg` is the side being replaced. */
+  transferCall?(sessionId: string, to: { number: string } | { clientName: string }, leg: 'caller' | 'callee'): Promise<void>
 }
 
 export class ProviderUnavailable extends Error {}

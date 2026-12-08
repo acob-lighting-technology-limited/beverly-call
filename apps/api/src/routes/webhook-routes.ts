@@ -27,34 +27,98 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
   const base = `/webhooks/${wh.id}`
   const menuUrl = () => `${env.API_PUBLIC_URL ?? ''}/api${base}/voice?secret=${encodeURIComponent(webhookSecret(env) ?? '')}`
 
-  async function route(ev: CallEvent, call: CallRow, noKey = false): Promise<CallAction> {
+  type Lang = 'en' | 'ha' | 'yo' | 'ig' | 'pcm'
+  const url = (extra: string) => `${menuUrl()}&${extra}`
+
+  const addCallback = (call: CallRow, phone: string, language: string, reason: string) => pool.query(
+    `insert into call_centre.callbacks (callback_ref, call_id, phone_number, language, reason)
+     select 'CB-' || upper(substr(replace(gen_random_uuid()::text,'-',''),1,8)), $1, $2, $3, $4
+     where not exists (select 1 from call_centre.callbacks where call_id = $1)`, [call.id, phone, language, reason])
+
+  /** Nobody can take the call: record a callback, then take a message where the carrier can. */
+  async function noAgent(ev: CallEvent, call: CallRow, language: Lang): Promise<CallAction> {
+    await addCallback(call, ev.callerNumber, language, 'No agent available')
+    await pool.query(`update call_centre.calls set queue = 'general', disposition = 'no_agent', ended_at = coalesce(ended_at, now()) where id = $1`, [call.id])
+    await notify(pool, send, { category: 'cb', tone: 'ye', title: 'Callback created: no agent was free', body: ev.callerNumber, link: '/cb' })
+    return wh.canHold ? { kind: 'voicemail', callbackUrl: url('voicemail=1'), language } : { kind: 'no_agent', language }
+  }
+
+  async function saveRecording(ev: CallEvent, callId: string): Promise<void> {
+    await pool.query(
+      `insert into call_centre.recordings (call_id, storage_key, storage_bucket, duration_seconds, expires_at, source_url)
+       select $1,$2,'call-recordings',$3, case when $4::int is null then 'infinity'::timestamptz else now() + ($4::int || ' days')::interval end, $5
+       where not exists (select 1 from call_centre.recordings where call_id = $1)`,
+      [callId, `calls/${ev.sessionId}.mp3`, ev.durationSeconds, env.RECORDING_RETENTION_DAYS, ev.recordingUrl])
+  }
+
+  /** The caller finished leaving a message. */
+  async function voicemail(ev: CallEvent, call: CallRow): Promise<CallAction> {
+    if (ev.recordingUrl) {
+      await saveRecording(ev, call.id)
+      await pool.query(`update call_centre.calls set disposition = 'voicemail' where id = $1`, [call.id])
+      await pool.query(`update call_centre.callbacks set reason = 'Left a voicemail' where call_id = $1`, [call.id])
+      await notify(pool, send, { category: 'cb', tone: 'ye', title: 'New voicemail', body: ev.callerNumber, link: '/log' })
+    }
+    return { kind: 'thanks', language: call.language as Lang }
+  }
+
+  /** The agent's browser rang and nobody picked up: free them (to the back of the line) and try someone else. */
+  async function missed(ev: CallEvent, call: CallRow, agentId: string, tried: string[]): Promise<CallAction> {
+    if (call.agent_crm_id !== agentId || ev.talkSeconds) return NOTHING
+    await pool.query(`update call_centre.agent_presence set status = 'available', idle_since = now() where agent_crm_id = $1 and status = 'busy'`, [agentId])
+    await pool.query('update call_centre.calls set agent_crm_id = null, answered_at = null where id = $1', [call.id])
+    await notify(pool, send, { userId: agentId, category: 'sys', tone: 'ye', title: 'You missed a call', body: ev.callerNumber, link: '/log' })
+    return route(ev, { ...call, agent_crm_id: null }, false, tried)
+  }
+
+  /** The platform placed this call (a callback started by an agent): connect the person who answered to that agent. */
+  async function platformCall(ev: CallEvent, call: CallRow): Promise<CallAction> {
+    if (call.agent_crm_id) return NOTHING
+    const r = await pool.query<{ agent: string; client_name: string }>(
+      `select p.agent_crm_id as agent, p.client_name from call_centre.callbacks cb
+       join call_centre.agent_presence p on p.agent_crm_id = cb.assigned_to_crm_id
+       where cb.status = 'assigned' and right(regexp_replace(cb.phone_number, '\\D', '', 'g'), 10) = $1 limit 1`, [phoneTail(ev.callerNumber)])
+    const to = r.rows[0]
+    if (!to) return NOTHING
+    await pool.query(`update call_centre.calls set agent_crm_id = $2, queue = 'outbound', answered_at = now() where id = $1`, [call.id, to.agent])
+    await pool.query(`update call_centre.agent_presence set status = 'busy' where agent_crm_id = $1`, [to.agent])
+    return { kind: 'dial_agent', clientName: to.client_name, callerId: env.AT_VIRTUAL_NUMBER }
+  }
+
+  async function route(ev: CallEvent, call: CallRow, noKey = false, tried: string[] = []): Promise<CallAction> {
     // No key heard in time: connect in English rather than hang up. Some phone networks never deliver the key press.
     const lang = (ev.dtmfDigits ? LANGUAGE_DIGITS[ev.dtmfDigits.trim()] : undefined) ?? (noKey && call.queue === 'ivr' ? 'en' : undefined)
     if (call.queue === 'ivr' && !lang) return { kind: 'language_menu', callbackUrl: menuUrl(), fallbackUrl: `${menuUrl()}&nokey=1` }
     if (lang && call.queue === 'ivr') await pool.query(`update call_centre.calls set language = $2, queue = 'general' where id = $1`, [call.id, lang])
     if (call.agent_crm_id) return NOTHING           // already routed: duplicate event
-    const language = (lang ?? call.language) as 'en' | 'ha' | 'yo' | 'ig' | 'pcm'
+    if (call.queue === 'waiting' || call.queue === 'dequeue') return NOTHING   // already on hold
+    const language = (lang ?? call.language) as Lang
 
     const p = await pool.query<PresenceRow>('select agent_crm_id, client_name, status, languages, skills, idle_since, last_seen from call_centre.agent_presence')
     const cands: Candidate[] = p.rows.map((x) => ({ agentId: x.agent_crm_id, clientName: x.client_name, status: x.status, languages: x.languages, skills: x.skills, idleSinceMs: x.idle_since.getTime(), lastSeenMs: x.last_seen.getTime() }))
     // When the admin enforces shifts, only agents on shift are offered the call.
     const { onShift } = await agentsOnShift(pool, cands.map((c) => c.agentId))
-    const agent = pickAgent(cands.filter((c) => onShift.has(c.agentId)), language, Date.now())
+    const working = cands.filter((c) => onShift.has(c.agentId) && !tried.includes(c.agentId))
+    const agent = pickAgent(working, language, Date.now())
 
     if (!agent) {
-      await pool.query(
-        `insert into call_centre.callbacks (callback_ref, call_id, phone_number, language, reason)
-         values ('CB-' || upper(substr(replace(gen_random_uuid()::text,'-',''),1,8)), $1, $2, $3, 'No agent available')`, [call.id, ev.callerNumber, language])
-      await pool.query(`update call_centre.calls set disposition = 'no_agent', ended_at = now() where id = $1`, [call.id])
-      await notify(pool, send, { category: 'cb', tone: 'ye', title: 'Callback created: no agent was free', body: ev.callerNumber, link: '/cb' })
-      return { kind: 'no_agent', language }
+      // Someone who speaks the language is on the phone or wrapping up: hold the caller instead of turning them away.
+      const soon = wh.canHold && env.AT_VIRTUAL_NUMBER && !call.agent_crm_id
+        && pickAgent(working.map((c) => (c.status === 'busy' || c.status === 'acw' ? { ...c, status: 'available' } : c)), language, Date.now())
+      if (soon && !tried.length) {
+        await pool.query(`update call_centre.calls set queue = 'waiting', language = $2 where id = $1`, [call.id, language])
+        await notify(pool, send, { category: 'sys', tone: 'ye', title: 'A caller is waiting', body: ev.callerNumber, link: '/call' })
+        return { kind: 'queue', name: language, language, timeoutUrl: url('queued=timeout') }
+      }
+      return noAgent(ev, call, language)
     }
     // Claim the agent atomically: only succeeds if they are still available.
     const claim = await pool.query(`update call_centre.agent_presence set status = 'busy' where agent_crm_id = $1 and status = 'available'`, [agent.agentId])
-    if (!claim.rowCount) return route(ev, { ...call, agent_crm_id: null }, noKey)
+    if (!claim.rowCount) return route(ev, { ...call, agent_crm_id: null }, noKey, tried)
     await pool.query('update call_centre.calls set agent_crm_id = $2, answered_at = now() where id = $1', [call.id, agent.agentId])
     await notify(pool, send, { userId: agent.agentId, category: 'sys', tone: 'ok', title: CALL_ALERT.incoming, body: ev.callerNumber, link: '/call', urgent: true })
-    return { kind: 'dial_agent', clientName: agent.clientName, callerId: env.AT_VIRTUAL_NUMBER, language }
+    const missedUrl = wh.canHold ? url(`missed=${encodeURIComponent(agent.agentId)}&tried=${encodeURIComponent([...tried, agent.agentId].join(','))}`) : undefined
+    return { kind: 'dial_agent', clientName: agent.clientName, callerId: env.AT_VIRTUAL_NUMBER, language, missedUrl }
   }
 
   /**
@@ -66,6 +130,13 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
       // The call stays open for wrap-up; only the carrier's cost is recorded here.
       await pool.query('update call_centre.calls set cost_ngn = coalesce($2, cost_ngn) where at_session_id = $1', [ev.sessionId, ev.costNgn ?? null])
       return NOTHING
+    }
+    // The agent asked for the next caller on hold: bridge them from the carrier's queue.
+    const held = await pool.query<{ language: string }>(
+      `select c.language from call_centre.calls c join call_centre.agent_presence p on p.agent_crm_id = c.agent_crm_id
+       where p.client_name = $1 and c.queue = 'dequeue' and c.ended_at is null limit 1`, [ev.fromClient])
+    if (held.rows[0] && env.AT_VIRTUAL_NUMBER && ev.dialledNumber && phoneTail(ev.dialledNumber) === phoneTail(env.AT_VIRTUAL_NUMBER)) {
+      return { kind: 'dequeue', number: env.AT_VIRTUAL_NUMBER, name: held.rows[0].language }
     }
     const r = await pool.query<{ id: string; caller_number: string }>(
       `select c.id, c.caller_number from call_centre.calls c join call_centre.agent_presence p on p.agent_crm_id = c.agent_crm_id
@@ -94,18 +165,32 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     const call = c.rows[0]
     if (!call) return reply.code(500).send({ error: 'Call not recorded' })
 
-    if (ev.active) return answer(await route(ev, call, (req.query as { nokey?: string }).nokey === '1'))
+    const q = req.query as { nokey?: string; voicemail?: string; missed?: string; tried?: string; queued?: string }
+    if (ev.active) {
+      if (q.voicemail) return answer(await voicemail(ev, call))
+      if (q.missed) return answer(await missed(ev, call, q.missed, (q.tried ?? q.missed).split(',')))
+      if (q.queued) return answer(call.queue === 'waiting' ? await noAgent(ev, call, call.language as Lang) : NOTHING)
+      if (ev.direction === 'outbound') return answer(await platformCall(ev, call))
+      return answer(await route(ev, call, q.nokey === '1'))
+    }
+
+    // A caller who hung up while on hold still gets called back.
+    if (call.queue === 'waiting') {
+      await addCallback(call, ev.callerNumber, call.language, 'Hung up while waiting')
+      await pool.query(`update call_centre.calls set queue = 'general', disposition = 'no_agent' where id = $1`, [call.id])
+    }
+    // Keep why a call did not go normally with the call, where the call log shows it.
+    if (ev.hangupCause && ev.hangupCause !== 'NORMAL_CLEARING') {
+      await pool.query(
+        `insert into call_centre.call_notes (call_id, author_crm_id, author_name, body)
+         select $1, 'system', 'Phone network', $2 where not exists (select 1 from call_centre.call_notes where call_id = $1 and author_crm_id = 'system')`,
+        [call.id, `Call ended: ${ev.hangupCause.toLowerCase().replace(/_/g, ' ')}`])
+    }
 
     // Call finished. A softphone call keeps ended_at empty until the agent wraps it up.
     await pool.query('update call_centre.calls set ended_at = case when $3::boolean then ended_at else coalesce(ended_at, now()) end, cost_ngn = coalesce($2, cost_ngn) where id = $1', [call.id, ev.costNgn ?? null, Boolean(ev.fromClient)])
     if (!ev.fromClient && call.agent_crm_id) await pool.query(`update call_centre.agent_presence set status = 'acw' where agent_crm_id = $1 and status = 'busy'`, [call.agent_crm_id])
-    if (ev.recordingUrl) {
-      await pool.query(
-        `insert into call_centre.recordings (call_id, storage_key, storage_bucket, duration_seconds, expires_at, source_url)
-         select $1,$2,'call-recordings',$3, case when $4::int is null then 'infinity'::timestamptz else now() + ($4::int || ' days')::interval end, $5
-         where not exists (select 1 from call_centre.recordings where call_id = $1)`,
-        [call.id, `calls/${ev.sessionId}.mp3`, ev.durationSeconds, env.RECORDING_RETENTION_DAYS, ev.recordingUrl])
-    }
+    if (ev.recordingUrl) await saveRecording(ev, call.id)
     return answer(NOTHING)
   })
 
