@@ -5,10 +5,17 @@ import { requireRole } from '../auth/guards.js'
 import { auditAs } from '../audit/audit-request.js'
 import { staffNames } from '../beverly/staff-directory.js'
 import { TZ } from '../time.js'
+import { LINE_CLOSED } from '../telephony/carrier.js'
 import { StorageUnavailable } from '../storage/recording-storage.js'
 import { recordingStorage } from '../storage/index.js'
 
 const SL_SECONDS = 20   // service level: answered within this many seconds
+/**
+ * A call still going on. An open record alone is not enough: a browser call stays open until the agent wraps it up, and
+ * one whose end was never reported would otherwise be counted, and shown as a waiting caller, for ever.
+ */
+const LIVE = `c.ended_at is null and c.started_at > now() - interval '3 hours'
+  and not exists (select 1 from call_centre.call_notes n where n.call_id = c.id and n.author_crm_id = 'system' and n.body = $1)`
 
 /** Read-only monitoring, review, metrics and audit endpoints for supervisors and admins. */
 export const monitorRoutes = ({ env, pool, fetchImpl, storage }: AppDeps): FastifyPluginAsync => async (app) => {
@@ -18,8 +25,8 @@ export const monitorRoutes = ({ env, pool, fetchImpl, storage }: AppDeps): Fasti
     const names = await staffNames(env, req.session!.beverlyToken, fetchImpl, pool)
     const [calls, cb, cases, today, hourly, limitsRow] = await Promise.all([
       pool.query<{ id: string; agent_crm_id: string | null; caller_number: string; secs: string }>(
-        `select id, agent_crm_id, caller_number, extract(epoch from now() - started_at)::int as secs
-         from call_centre.calls where ended_at is null order by started_at limit 100`),
+        `select c.id, c.agent_crm_id, c.caller_number, extract(epoch from now() - c.started_at)::int as secs
+         from call_centre.calls c where ${LIVE} order by c.started_at limit 100`, [LINE_CLOSED]),
       pool.query<{ n: string }>(`select count(*) n from call_centre.callbacks where status in ('pending','assigned')`),
       pool.query<{ open: string; overdue: string }>(
         `select count(*) filter (where status in ('OPEN','INVESTIGATING')) open,
@@ -36,7 +43,8 @@ export const monitorRoutes = ({ env, pool, fetchImpl, storage }: AppDeps): Fasti
     const total = Number(today.rows[0]?.total ?? 0)
     const abandonedPct = total ? Math.round((Number(today.rows[0]?.abandoned ?? 0) / total) * 1000) / 10 : 0
     const serviceLevelPct = total ? Math.round((Number(today.rows[0]?.sl ?? 0) / total) * 100) : 100
-    const waits = await pool.query<{ w: number | null }>(`select max(extract(epoch from now() - started_at))::int w from call_centre.calls where ended_at is null and answered_at is null`)
+    // Only someone ringing in can be waiting for us.
+    const waits = await pool.query<{ w: number | null }>(`select max(extract(epoch from now() - c.started_at))::int w from call_centre.calls c where c.direction = 'inbound' and c.answered_at is null and ${LIVE}`, [LINE_CLOSED])
     const longestWaitSeconds = waits.rows[0]?.w ?? 0
     const overdue = Number(cases.rows[0]?.overdue ?? 0)
     const alerts: string[] = []

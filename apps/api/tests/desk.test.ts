@@ -196,6 +196,18 @@ describe('customers', () => {
 })
 
 describe('supervision', () => {
+  it('counts only live calls on the wall, and only an incoming caller as waiting', async () => {
+    const sup = await h.as('sup1@x.test')
+    const add = (sid: string, direction: string, ago: string) => h.pool.query(
+      `insert into call_centre.calls (at_session_id, direction, caller_number, queue, started_at) values ($1,$2,'0803 555 0142','general', now() - $3::interval) returning id`, [sid, direction, ago])
+    await add('w-stale', 'inbound', '2 days'); await add('w-out', 'outbound', '5 minutes')
+    const closed = (await add('w-closed', 'outbound', '1 minute')).rows[0] as { id: string }
+    await h.pool.query(`insert into call_centre.call_notes (call_id, author_crm_id, author_name, body) values ($1,'system','Phone network','The phone network ended the call')`, [closed.id])
+    const w = (await h.get('/api/wall', sup)).json
+    expect(w.activeCalls).toBe(1)
+    expect(w.longestWaitSeconds).toBe(0)
+  })
+
   it('coaching prompts reach only the agent once, monitor needs a live call, QA scores notify the agent', async () => {
     const a = await h.as('agent1@x.test'); const sup = await h.as('sup1@x.test')
     expect((await h.send('POST', '/api/coaching', a, { agentId: A1, text: 'x' })).status).toBe(403)
@@ -208,7 +220,7 @@ describe('supervision', () => {
     await h.pool.query(`insert into call_centre.calls (at_session_id, direction, caller_number, queue, agent_crm_id) values ('S','inbound','0803','general',$1)`, [A1])
     const m = await h.send('POST', '/api/monitor', sup, { mode: 'whisper', agentId: A1 })
     expect(m.status).toBe(200)
-    expect((await h.get('/api/coaching', sup)).json[0].text).toBe(`Whispered to ${A1}`)
+    expect((await h.get('/api/coaching', sup)).json[0].text).toBe('Whispered')
     expect((await h.send('POST', '/api/monitor', sup, { mode: 'end', agentId: A1 })).status).toBe(200)
 
     await h.pool.query(`update call_centre.calls set ended_at = now()`)

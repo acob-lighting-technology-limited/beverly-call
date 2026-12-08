@@ -239,7 +239,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
         await addCallback(call, ev.callerNumber, call.language, 'Missed call')
         await notify(pool, send, { userId: call.agent_crm_id, category: 'sys', tone: 'ye', title: 'You missed a call', body: ev.callerNumber, link: '/log' })
       }
-    } else if (!ev.fromClient && call.agent_crm_id) await pool.query(`update call_centre.agent_presence set status = 'acw' where agent_crm_id = $1 and status = 'busy'`, [call.agent_crm_id])
+    } else if (!ev.fromClient && call.agent_crm_id) await pool.query(`update call_centre.agent_presence set status = 'acw', idle_since = now() where agent_crm_id = $1 and status = 'busy'`, [call.agent_crm_id])
     if (ev.recordingUrl) await saveRecording(ev, call.id)
     return answer(NOTHING)
   })

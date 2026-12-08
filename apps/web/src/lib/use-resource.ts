@@ -9,8 +9,7 @@ export function useResource<T>(load: () => Promise<T>): Resource<T> {
   const error = ref('')
   async function reload(): Promise<void> {
     loading.value = true
-    error.value = ''
-    try { data.value = await load() }
+    try { data.value = await load(); error.value = '' }
     catch (e) { error.value = e instanceof Error ? e.message : 'Something went wrong.' }
     finally { loading.value = false }
   }

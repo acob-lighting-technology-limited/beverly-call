@@ -60,7 +60,7 @@ export const presenceRoutes = ({ pool }: AppDeps): FastifyPluginAsync => async (
        on conflict (agent_crm_id) do update set
          name = excluded.name, client_name = excluded.client_name, languages = excluded.languages, last_seen = now(),
          skills = case when $6::text[] is null then call_centre.agent_presence.skills else $6::text[] end,
-         idle_since = case when call_centre.agent_presence.status <> 'available' and excluded.status = 'available' then now() else call_centre.agent_presence.idle_since end,
+         idle_since = case when call_centre.agent_presence.status <> excluded.status and not (call_centre.agent_presence.status in ('busy','acw') and excluded.status = 'available') then now() else call_centre.agent_presence.idle_since end,
          -- an agent on a live call stays busy until wrap-up, whatever the browser reports
          status = case when call_centre.agent_presence.status in ('busy','acw') and excluded.status = 'available' then call_centre.agent_presence.status else excluded.status end
        returning status`,
@@ -100,6 +100,7 @@ export const presenceRoutes = ({ pool }: AppDeps): FastifyPluginAsync => async (
       agentId: x.agent_crm_id, name: x.name, status: x.status, languages: x.languages,
       sinceSeconds: Math.max(0, Math.round((now - x.idle_since.getTime()) / 1000)), online: now - x.last_seen.getTime() <= PRESENCE_TTL_MS,
       admin: x.skills.includes(ADMIN_SKILL), assigned: x.agent_crm_id in set,
+      takesCalls: x.skills.includes('vending'), phoneReady: !x.skills.includes(NO_PHONE),
     }))
   })
 }

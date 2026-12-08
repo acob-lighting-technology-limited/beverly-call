@@ -32,6 +32,10 @@ export const presenceRowSchema = z.object({
   sinceSeconds: z.number().int(), online: z.boolean(),
   /** Admins can set a status too, but are never routed calls and are not counted as agents. */
   admin: z.boolean().default(false),
+  /** Rung for calls: everyone but an admin who has not switched it on. */
+  takesCalls: z.boolean().optional(),
+  /** False when their browser phone is not signed in, so calls pass them over. */
+  phoneReady: z.boolean().optional(),
 })
 export type PresenceRow = z.infer<typeof presenceRowSchema>
 
@@ -118,7 +122,7 @@ export type CallbackFull = z.infer<typeof callbackFullSchema>
 /* ---- Supervision ---- */
 export const monitorSchema = z.object({ mode: z.enum(['listen', 'whisper', 'barge', 'end']), agentId: z.string().min(1).max(64) })
 export const coachSchema = z.object({ agentId: z.string().min(1).max(64), text: z.string().trim().min(1).max(300) })
-export const coachingEntrySchema = z.object({ at: z.string(), text: z.string(), agentId: z.string() })
+export const coachingEntrySchema = z.object({ at: z.string(), text: z.string(), agentId: z.string(), agentName: z.string().optional() })
 export type CoachingEntry = z.infer<typeof coachingEntrySchema>
 export const qaSchema = z.object({ score: z.number().int().min(0).max(100), notes: z.string().max(500).default('') })
 export const qaSampleSchema = z.array(z.object({ callId: z.string(), at: z.string(), agentId: z.string(), score: z.number().int().nullable() }))

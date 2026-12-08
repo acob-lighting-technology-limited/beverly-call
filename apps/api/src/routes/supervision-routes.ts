@@ -4,19 +4,21 @@ import type { AppDeps } from '../app.js'
 import { requireRole } from '../auth/guards.js'
 import { auditAs } from '../audit/audit-request.js'
 import { notify, webPushSender } from '../notify/notify.js'
+import { staffNames } from '../beverly/staff-directory.js'
 
-const LABEL: Record<string, string> = { listen: 'Listened in', whisper: 'Whispered to', barge: 'Barged in on' }
+const LABEL: Record<string, string> = { listen: 'Listened in', whisper: 'Whispered', barge: 'Barged in' }
 
 /** Supervisor tools: coaching prompts, monitoring sessions (listen, whisper, barge) and QA scoring. */
-export const supervisionRoutes = ({ env, pool, push }: AppDeps): FastifyPluginAsync => async (app) => {
+export const supervisionRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyPluginAsync => async (app) => {
   const lead = requireRole('supervisor', 'admin')
   const agent = requireRole('agent', 'supervisor')
   const send = push === undefined ? webPushSender(env) : push
 
-  app.get('/coaching', { preHandler: lead }, async (): Promise<CoachingEntry[]> => {
+  app.get('/coaching', { preHandler: lead }, async (req): Promise<CoachingEntry[]> => {
     const r = await pool.query<{ created_at: Date; kind: string; body: string | null; agent_crm_id: string }>(
       'select created_at, kind, body, agent_crm_id from call_centre.coaching_log order by created_at desc limit 20')
-    return r.rows.map((x) => ({ at: x.created_at.toISOString(), agentId: x.agent_crm_id, text: x.kind === 'prompt' ? `Prompt: ${x.body ?? ''}` : `${LABEL[x.kind] ?? x.kind} ${x.agent_crm_id}` }))
+    const names = await staffNames(env, req.session!.beverlyToken, fetchImpl, pool)
+    return r.rows.map((x) => ({ at: x.created_at.toISOString(), agentId: x.agent_crm_id, agentName: names.get(x.agent_crm_id) ?? 'Agent', text: x.kind === 'prompt' ? `Prompt: ${x.body ?? ''}` : LABEL[x.kind] ?? x.kind }))
   })
 
   app.post('/coaching', { preHandler: lead }, async (req, reply) => {
