@@ -62,3 +62,39 @@ describe('recordings', () => {
     expect((await h.get('/api/recordings', lead)).json).toMatchObject([{ seconds: 40, saved: false, voicemail: false }])
   })
 })
+
+describe('calls that cannot or did not ring', () => {
+  it('does not send a call to a browser whose phone is not signed in', async () => {
+    const a = await h.as('agent1@x.test')
+    await h.send('PUT', '/api/presence', a, { status: 'available', languages: ['en'], phoneReady: false })
+    expect(await ring()).toContain('<Record ')
+  })
+
+  it('records an unanswered call as missed and keeps the agent free', async () => {
+    await online('agent1@x.test')
+    await ring()
+    await hook(h, VOICE, ev({ isActive: '0', durationInSeconds: '33' }))
+    expect(await one('select disposition from call_centre.calls')).toMatchObject({ disposition: 'missed' })
+    expect(await one('select status from call_centre.agent_presence')).toMatchObject({ status: 'available' })
+    expect(await one('select reason from call_centre.callbacks')).toMatchObject({ reason: 'Missed call' })
+  })
+})
+
+describe('what the live carrier actually sends', () => {
+  it('understands the voicemail address with the XML entity left in it', async () => {
+    await ring()
+    const done = await hook(h, `${VOICE}?amp%3Bvoicemail=1`, ev({ recordingUrl: 'https://voice.africastalking.com/r/c.mp3' }))
+    expect(done.body).toContain('Thank you')
+    expect(await one('select disposition from call_centre.calls')).toMatchObject({ disposition: 'voicemail' })
+  })
+
+  it('connects a browser call to the number on the open call and keeps a failure report with it', async () => {
+    const a = await online('agent1@x.test')
+    expect((await h.send('POST', '/api/calls/dial', a, { phone: '08035550142' })).status).toBe(201)
+    const { client_name } = await one<{ client_name: string }>('select client_name from call_centre.agent_presence')
+    await h.send('POST', '/api/softphone/report', a, { stage: 'call_failed', code: '478', reason: 'Refused' })
+    expect(await one('select body from call_centre.call_notes')).toMatchObject({ body: 'Call did not go through: Refused (478)' })
+    const out = await hook(h, VOICE, ev({ sessionId: 'B1', callerNumber: `Sandbox.${client_name}`, clientDialedNumber: '+2348035550142' }))
+    expect(out.body).toContain('<Dial phoneNumbers="+2348035550142" record="true"')
+  })
+})

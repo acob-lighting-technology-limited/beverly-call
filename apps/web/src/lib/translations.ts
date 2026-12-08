@@ -457,6 +457,8 @@ Call transferred|A ti gbé ìpè lọ|An tura kiran|Ebufela oku ahụ
 Not recorded|A kò gba ohùn sílẹ̀|Ba a naɗa ba|Edekọghị ya
 Saving|Ń fi pamọ́|Ana ajiyewa|Na-echekwa
 Voicemail|Ìfiránṣẹ́ ohùn|Saƙon murya|Ozi olu
+Phone not connected: calls cannot ring in this browser yet.|Fóònù kò so pọ̀: ìpè kò lè dún níbí síbẹ̀.|Waya ba ta haɗu ba: kira ba zai yi ƙara a nan ba tukuna.|Ekwentị ejikọghị: oku enweghị ike ịkpọ ebe a ugbu a.
+The call did not go through: {0}|Ìpè náà kò lọ: {0}|Kiran bai tafi ba: {0}|Oku ahụ agaghị: {0}
 Save|Fi pamọ́|Ajiye|Chekwaa
 Open cases|Àwọn ọ̀ràn tó ṣí|Matsalolin da ke buɗe|Okwu mepere emepe
 Customer|Oníbàárà|Abokin ciniki|Onye ahịa

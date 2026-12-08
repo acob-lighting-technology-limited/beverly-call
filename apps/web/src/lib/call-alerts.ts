@@ -2,13 +2,14 @@
  * Being reachable while the agent works in another program. Two things, both limited to what browsers allow:
  *  - a system notification with Answer and Decline while Beverly Call is not in front, and
  *  - a small always-on-top window (desktop Chrome and Edge only) that the agent opens once.
- * Neither works if Beverly Call is closed: the phone itself lives in the open page.
+ * During a call, Chrome and Edge may also open that window by itself when the agent switches away (see autoFloat).
+ * Nothing works if Beverly Call is closed: the phone itself lives in the open page, so closing is warned about.
  */
 import { currentLanguage, tr, translatePage } from './translate'
 
 export const CALL_TAG = 'incoming-call'
 
-export interface FloatPhone { state: string; ringing: string | null; connected: boolean; answer(): void; hangup(): void }
+export interface FloatPhone { state: string; ringing: string | null; dialling?: boolean; connected: boolean; answer(): void; hangup(): void }
 
 interface PipApi { requestWindow(o: { width: number; height: number }): Promise<Window>; window: Window | null }
 const pip = (): PipApi | undefined => (globalThis as { documentPictureInPicture?: PipApi }).documentPictureInPicture
@@ -60,13 +61,29 @@ export async function openFloat(phone: FloatPhone): Promise<void> {
   row.append(end, answer)
   d.body.append(title, sub, row)
   redraw = () => {
-    title.textContent = phone.ringing ? 'Incoming call' : phone.connected ? 'On a call' : phone.state === 'ready' ? 'Ready for calls' : 'Phone not connected'
+    title.textContent = phone.ringing ? 'Incoming call' : phone.connected ? 'On a call' : phone.dialling ? 'Calling…' : phone.state === 'ready' ? 'Ready for calls' : 'Phone not connected'
     sub.textContent = phone.ringing ?? ''
     answer.hidden = !phone.ringing
-    end.hidden = !phone.ringing && !phone.connected
+    end.hidden = !phone.ringing && !phone.connected && !phone.dialling
     end.textContent = phone.ringing ? 'Decline' : 'Hang up'
   }
   redraw()
   translatePage(currentLanguage(), d.body)
   w.addEventListener('pagehide', () => { redraw = null })
+}
+
+const warn = (e: BeforeUnloadEvent): void => { e.preventDefault(); e.returnValue = '' }
+
+/**
+ * Turn on while a call is ringing, dialling or connected. Chrome and Edge call the "enterpictureinpicture" handler when
+ * an agent using the microphone switches away, which is the only time a page may open the window without a click.
+ */
+export function autoFloat(phone: FloatPhone, inCall: boolean): void {
+  if (inCall) window.addEventListener('beforeunload', warn)
+  else window.removeEventListener('beforeunload', warn)
+  if (!canFloat() || !('mediaSession' in navigator)) return
+  try {
+    navigator.mediaSession.setActionHandler('enterpictureinpicture' as MediaSessionAction, inCall ? () => { void openFloat(phone).catch(() => undefined) } : null)
+  } catch { /* this browser has no automatic window */ }
+  if (!inCall) pip()?.window?.close()
 }

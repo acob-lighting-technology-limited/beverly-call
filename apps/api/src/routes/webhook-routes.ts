@@ -68,7 +68,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     await pool.query(`update call_centre.agent_presence set status = 'available', idle_since = now() where agent_crm_id = $1 and status = 'busy'`, [agentId])
     await pool.query('update call_centre.calls set agent_crm_id = null, answered_at = null where id = $1', [call.id])
     await notify(pool, send, { userId: agentId, category: 'sys', tone: 'ye', title: 'You missed a call', body: ev.callerNumber, link: '/log' })
-    return route(ev, { ...call, agent_crm_id: null }, false, tried)
+    return route(ev, { ...call, agent_crm_id: null }, 0, tried)
   }
 
   /** The platform placed this call (a callback started by an agent): connect the person who answered to that agent. */
@@ -85,10 +85,10 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     return { kind: 'dial_agent', clientName: to.client_name, callerId: env.AT_VIRTUAL_NUMBER }
   }
 
-  async function route(ev: CallEvent, call: CallRow, noKey = false, tried: string[] = []): Promise<CallAction> {
+  async function route(ev: CallEvent, call: CallRow, noKey = 0, tried: string[] = []): Promise<CallAction> {
     // No key heard in time: connect in English rather than hang up. Some phone networks never deliver the key press.
-    const lang = (ev.dtmfDigits ? LANGUAGE_DIGITS[ev.dtmfDigits.trim()] : undefined) ?? (noKey && call.queue === 'ivr' ? 'en' : undefined)
-    if (call.queue === 'ivr' && !lang) return { kind: 'language_menu', callbackUrl: menuUrl(), fallbackUrl: `${menuUrl()}&nokey=1` }
+    const lang = (ev.dtmfDigits ? LANGUAGE_DIGITS[ev.dtmfDigits.trim()] : undefined) ?? (noKey >= 2 && call.queue === 'ivr' ? 'en' : undefined)
+    if (call.queue === 'ivr' && !lang) return { kind: 'language_menu', callbackUrl: menuUrl(), fallbackUrl: `${menuUrl()}&nokey=${noKey + 1}` }
     if (lang && call.queue === 'ivr') await pool.query(`update call_centre.calls set language = $2, queue = 'general' where id = $1`, [call.id, lang])
     if (call.agent_crm_id) return NOTHING           // already routed: duplicate event
     if (call.queue === 'waiting' || call.queue === 'dequeue') return NOTHING   // already on hold
@@ -142,7 +142,10 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
       `select c.id, c.caller_number from call_centre.calls c join call_centre.agent_presence p on p.agent_crm_id = c.agent_crm_id
        where p.client_name = $1 and c.direction = 'outbound' and c.ended_at is null order by c.started_at desc limit 1`, [ev.fromClient])
     const call = r.rows[0]
-    if (!call || !ev.dialledNumber || phoneTail(ev.dialledNumber) !== phoneTail(call.caller_number)) return { kind: 'reject' }
+    if (!call || !ev.dialledNumber || phoneTail(ev.dialledNumber) !== phoneTail(call.caller_number)) {
+      app.log.warn({ openCall: Boolean(call), dialledGiven: Boolean(ev.dialledNumber) }, 'browser call rejected')
+      return { kind: 'reject' }
+    }
     await pool.query('update call_centre.calls set at_session_id = $2 where id = $1', [call.id, ev.sessionId])
     return { kind: 'dial_number', number: toE164(call.caller_number), callerId: env.AT_VIRTUAL_NUMBER }
   }
@@ -150,7 +153,10 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
   app.post(`${base}/voice`, { config: { rateLimit: { max: 300, timeWindow: '1 minute' } } }, async (req, reply) => {
     if (!wh.authorised(req)) return reply.code(401).send({ error: 'Unauthorised' })
     const ev = wh.parseCall(req.body)
-    if (!ev) return reply.code(400).send({ error: 'Invalid event' })
+    if (!ev) {
+      req.log.warn({ fields: Object.keys((req.body ?? {}) as object) }, 'voice event not understood')
+      return reply.code(400).send({ error: 'Invalid event' })
+    }
     const answer = async (a: CallAction) => { const r = await wh.reply(a, ev); return reply.type(r.contentType).send(r.body) }
     await pool.query(`insert into call_centre.webhook_heartbeat (provider, last_seen) values ($1, now())
                       on conflict (provider) do update set last_seen = now()`, [wh.heartbeatName])
@@ -165,13 +171,14 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     const call = c.rows[0]
     if (!call) return reply.code(500).send({ error: 'Call not recorded' })
 
-    const q = req.query as { nokey?: string; voicemail?: string; missed?: string; tried?: string; queued?: string }
+    // Africa's Talking passes "&amp;" through from XML attributes untouched, so "voicemail" arrives as "amp;voicemail".
+    const q = Object.fromEntries(Object.entries(req.query as Record<string, string>).map(([k, v]) => [k.replace(/^(amp;)+/, ''), v])) as { nokey?: string; voicemail?: string; missed?: string; tried?: string; queued?: string }
     if (ev.active) {
       if (q.voicemail) return answer(await voicemail(ev, call))
       if (q.missed) return answer(await missed(ev, call, q.missed, (q.tried ?? q.missed).split(',')))
       if (q.queued) return answer(call.queue === 'waiting' ? await noAgent(ev, call, call.language as Lang) : NOTHING)
       if (ev.direction === 'outbound') return answer(await platformCall(ev, call))
-      return answer(await route(ev, call, q.nokey === '1'))
+      return answer(await route(ev, call, Number(q.nokey) || 0))
     }
 
     // A caller who hung up while on hold still gets called back.
@@ -189,7 +196,15 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
 
     // Call finished. A softphone call keeps ended_at empty until the agent wraps it up.
     await pool.query('update call_centre.calls set ended_at = case when $3::boolean then ended_at else coalesce(ended_at, now()) end, cost_ngn = coalesce($2, cost_ngn) where id = $1', [call.id, ev.costNgn ?? null, Boolean(ev.fromClient)])
-    if (!ev.fromClient && call.agent_crm_id) await pool.query(`update call_centre.agent_presence set status = 'acw' where agent_crm_id = $1 and status = 'busy'`, [call.agent_crm_id])
+    // The carrier does not always carry on past a failed dial, so a call that ends with no conversation is settled here.
+    if (!ev.fromClient && ev.direction === 'inbound' && call.agent_crm_id && !ev.talkSeconds && !ev.recordingUrl) {
+      await pool.query(`update call_centre.agent_presence set status = 'available', idle_since = now() where agent_crm_id = $1 and status = 'busy'`, [call.agent_crm_id])
+      const m = await pool.query(`update call_centre.calls set answered_at = null, disposition = 'missed' where id = $1 and disposition is null returning id`, [call.id])
+      if (m.rowCount) {
+        await addCallback(call, ev.callerNumber, call.language, 'Missed call')
+        await notify(pool, send, { userId: call.agent_crm_id, category: 'sys', tone: 'ye', title: 'You missed a call', body: ev.callerNumber, link: '/log' })
+      }
+    } else if (!ev.fromClient && call.agent_crm_id) await pool.query(`update call_centre.agent_presence set status = 'acw' where agent_crm_id = $1 and status = 'busy'`, [call.agent_crm_id])
     if (ev.recordingUrl) await saveRecording(ev, call.id)
     return answer(NOTHING)
   })

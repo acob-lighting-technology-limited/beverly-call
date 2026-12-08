@@ -27,6 +27,7 @@ function outcomeOf(x: Row): string {
   if (!x.ended_at) return 'In progress'
   if (x.disposition === 'no_agent') return 'No agent free'
   if (x.disposition === 'voicemail') return 'Voicemail'
+  if (x.disposition === 'missed') return 'Missed'
   if (x.disposition) return x.disposition === 'escalated' ? 'Escalated' : x.disposition
   if (!x.agent_crm_id) return 'Left at the menu'
   return 'Not wrapped up'

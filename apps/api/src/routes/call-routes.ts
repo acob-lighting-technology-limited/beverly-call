@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify'
-import { CALL_ALERT, outagesSchema, transferSchema, noteSchema, wrapUpSchema, languageSchema, dialSchema, type WaitingCallers, type ActiveCall, type CallNote, type PlacedCall } from '@beverly-call/shared'
+import { CALL_ALERT, outagesSchema, transferSchema, noteSchema, wrapUpSchema, languageSchema, dialSchema, phoneReportSchema, type WaitingCallers, type ActiveCall, type CallNote, type PlacedCall } from '@beverly-call/shared'
 import type { AppDeps } from '../app.js'
 import { requireCallTaker } from '../auth/guards.js'
 import { contactNames } from './contact-routes.js'
@@ -221,6 +221,21 @@ export const callRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): F
     if (!call) return reply.code(404).send({ error: 'Call not found' })
     const n = await pool.query<{ body: string }>('select body from call_centre.call_notes where call_id = $1 order by created_at', [call.id])
     return { text: `Summary: ${n.rows.map((x) => x.body).join('. ') || 'No notes taken'}.` }
+  })
+
+  /** What the phone service told the agent's browser when a call or sign-in failed. */
+  app.post('/softphone/report', { preHandler: agent, config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const body = phoneReportSchema.safeParse(req.body)
+    if (!body.success) return reply.code(400).send({ error: 'Invalid report' })
+    const { stage, code, reason } = body.data
+    req.log.warn({ stage, code, reason }, 'browser phone failure')
+    if (stage === 'call_failed') {
+      await pool.query(
+        `insert into call_centre.call_notes (call_id, author_crm_id, author_name, body)
+         select id, 'system', 'Phone network', $2 from call_centre.calls where agent_crm_id = $1 and ended_at is null order by started_at desc limit 1`,
+        [req.session!.user.id, `Call did not go through: ${reason ?? 'no reply from the phone service'}${code ? ` (${code})` : ''}`])
+    }
+    return reply.code(204).send()
   })
 
   /** Short-lived token for the agent's browser softphone (carrier WebRTC client). */

@@ -60,7 +60,7 @@ export const usePresence = defineStore('presence', () => {
     try {
       const r = await fetch('/api/presence', {
         method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ status: choice.value, languages: savedLanguages() ?? languages.value, takeCalls: s.adminTakesCalls }),
+        body: JSON.stringify({ status: choice.value, languages: savedLanguages() ?? languages.value, takeCalls: s.adminTakesCalls, phoneReady: s.takesCalls ? useSoftphone().state === 'ready' : undefined }),
       })
       if (r.status === 401) { location.assign('/login'); return }
       const applied = r.headers.get('x-presence-status') as PresenceStatus | null

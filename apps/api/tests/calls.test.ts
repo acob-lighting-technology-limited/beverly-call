@@ -39,7 +39,8 @@ describe('IVR and routing', () => {
     await agentOnline('agent1@x.test')
     const menu = await hook(h, VOICE, ev())
     expect(menu.body).toContain('<Redirect>https://api.call.test/api/webhooks/at/voice?secret=webhook-secret-1234&amp;nokey=1</Redirect>')
-    expect((await hook(h, `${VOICE}?nokey=1`, ev())).body).toContain('<Dial ')
+    expect((await hook(h, `${VOICE}?nokey=1`, ev())).body).toContain('&amp;nokey=2')      // heard a second time
+    expect((await hook(h, `${VOICE}?nokey=2`, ev())).body).toContain('<Dial ')
   })
 
   it('re-asks on an invalid digit and ignores a duplicate routing event', async () => {

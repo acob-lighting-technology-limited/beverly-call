@@ -8,9 +8,11 @@ import Icon from '@/components/Icon.vue'
 import { hms } from '@/lib/format'
 import { usePresence } from '@/stores/presence'
 import { useSession } from '@/stores/session'
+import { useSoftphone } from '@/stores/softphone'
 
 const presence = usePresence()
 const session = useSession()
+const softphone = useSoftphone()
 
 const OPTIONS: { id: SelfPresenceStatus; label: string; icon: string }[] = [
   { id: 'available', label: 'Available', icon: 'phone' },
@@ -23,6 +25,7 @@ const hint = computed(() => {
   const t = hms(presence.elapsedSeconds)
   if (presence.choice === 'break') return `On break for ${t}. You will not receive calls.`
   if (presence.choice === 'away') return presence.reason === 'idle' ? `Set to Away after being idle, ${t} ago. Pick Available when you are back.` : `Away for ${t}. You will not receive calls.`
+  if (session.takesCalls && softphone.state !== 'ready') return 'Phone not connected: calls cannot ring in this browser yet.'
   return isAdmin.value && !session.adminTakesCalls ? 'Visible to supervisors. Switch on Take calls to be rung.' : 'You will receive calls.'
 })
 </script>

@@ -20,6 +20,8 @@ export const setPresenceSchema = z.object({
   clientName: z.string().min(1).max(64).optional(),
   /** Admins only: whether to be rung like an agent. */
   takeCalls: z.boolean().optional(),
+  /** Whether this browser's phone is signed in to the carrier and can ring. */
+  phoneReady: z.boolean().optional(),
 })
 /** An admin sets an agent's call languages; null hands the choice back to the agent. */
 export const assignLanguagesSchema = z.object({ languages: z.array(languageSchema).min(1).max(5).nullable() })
@@ -329,4 +331,5 @@ export const contactSchema = z.object({
 })
 export const dialSchema = z.object({ phone: z.string().trim().min(7).max(20) })
 export type Contact = { id: string; name: string; phone: string; organisation: string | null; note: string | null; updatedAt: string }
+export const phoneReportSchema = z.object({ stage: z.enum(['call_failed', 'registration_failed']), code: z.string().max(40).optional(), reason: z.string().max(200).optional() })
 export type WaitingCallers = { count: number; since: string | null }

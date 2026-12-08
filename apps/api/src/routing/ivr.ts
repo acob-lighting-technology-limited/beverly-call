@@ -21,10 +21,11 @@ export function recordingFor(audio: PromptAudio | undefined, key: 'menu' | 'hold
 
 /** What callers hear, once, for every carrier. Adapters only decide how it is encoded. */
 export const PROMPTS = {
-  menu: 'Thank you for calling A C O B Lighting. This call is recorded. For English press 1. Hausa, 2. Yoruba, 3. Igbo, 4. Pidgin, 5.',
+  // "Haycob" is how ACOB is said. Each choice is offered in its own language; record a "menu" file for natural voices.
+  menu: 'Thank you for calling Haycob Lighting Technology Limited. This call is recorded. For English, press 1. Don Hausa, danna biyu. Fun ede Yoruba, te eta. Maka asusu Igbo, pia ano. For Pidgin, press 5.',
   noChoice: 'We did not get your choice. Goodbye.',
   hold: 'Please hold while we connect you.',
-  noAgent: 'All of our agents are busy. We have saved your number and will call you back shortly. Thank you for calling A C O B Lighting.',
+  noAgent: 'All of our agents are busy. We have saved your number and will call you back shortly. Thank you for calling Haycob Lighting Technology Limited.',
   voicemail: 'All of our agents are busy. Please leave your name and message after the beep, then press the hash key. We will call you back.',
   thanks: 'Thank you. We will call you back shortly.',
 } as const

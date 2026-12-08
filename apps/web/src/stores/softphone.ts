@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { api } from '@/lib/api'
+import { tapPhoneService, type PhoneReply } from '@/lib/phone-tap'
 
 /** `+234…` form the carrier dials: 0803… and 234803… both become +234803…. */
 export function toDialable(n: string): string {
@@ -15,6 +16,9 @@ const RETRY_MS = [2_000, 10_000, 30_000, 60_000]
 /** The SDK can fail without raising any event (it throws inside its own close handler), so silence counts as failure. */
 const READY_TIMEOUT_MS = 15_000
 const SILENCE = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA=='
+
+/** The phone service must acknowledge a call within this time, or the call never left. */
+const DIAL_ACK_MS = 20_000
 
 /**
  * The agent's phone in the browser (Africa's Talking WebRTC client). It lives in a store, not a screen, so a call rings
@@ -37,7 +41,29 @@ export const useSoftphone = defineStore('softphone', () => {
   let generation = 0
   let watchdog: ReturnType<typeof setTimeout> | undefined
 
-  function reset(): void { ringing.value = null; dialling.value = false; connected.value = false }
+  /** Why the last call could not be made, in words to show the agent. */
+  const failure = ref<string | null>(null)
+  let ack: ReturnType<typeof setTimeout> | undefined
+
+  function reset(): void { clearTimeout(ack); ringing.value = null; dialling.value = false; connected.value = false }
+
+  /** Keeps the phone service's answer with the call, so a failure can be read afterwards in the call log. */
+  function report(stage: string, r?: Partial<PhoneReply>): void {
+    void api('/softphone/report', { method: 'POST', body: JSON.stringify({ stage, code: r?.code, reason: r?.reason }) })?.catch?.(() => undefined)
+  }
+  function failDial(r: Partial<PhoneReply>): void {
+    if (!dialling.value) return
+    failure.value = `The call did not go through: ${r.reason ?? 'no answer from the phone service'}${r.code ? ` (${r.code})` : ''}`
+    report('call_failed', r)
+    try { client?.hangup() } catch { /* nothing to hang up */ }
+    reset()
+  }
+  function heard(r: PhoneReply): void {
+    if (r.event === 'calling' || r.event === 'progress' || r.event === 'accepted') clearTimeout(ack)
+    if (r.failed && r.event === 'registration_failed') report('registration_failed', r)
+    else if (r.failed) failDial(r)
+    else if (r.event === 'hangup' && dialling.value && !connected.value) failDial(r)
+  }
 
   function drop(): void {
     generation++
@@ -62,6 +88,7 @@ export const useSoftphone = defineStore('softphone', () => {
     try {
       const { token } = await api<{ token: string }>('/softphone/token')
       const sdk = await import('africastalking-client')
+      tapPhoneService(heard)
       if (mine !== generation || !wanted) return
       const c = new (sdk.default ?? sdk).Client(token, { sounds: { ringing: SILENCE } })
       client = c
@@ -73,7 +100,7 @@ export const useSoftphone = defineStore('softphone', () => {
       on('closed', reconnect)
       on('incomingcall', (p) => { ringing.value = p?.from ?? 'Unknown caller' })
       on('calling', () => { dialling.value = true })
-      on('callaccepted', () => { ringing.value = null; dialling.value = false; connected.value = true })
+      on('callaccepted', () => { clearTimeout(ack); ringing.value = null; dialling.value = false; connected.value = true })
       on('hangup', () => { const had = connected.value || dialling.value; reset(); if (had) ended.value++ })
     } catch {
       if (mine === generation) reconnect()
@@ -86,6 +113,8 @@ export const useSoftphone = defineStore('softphone', () => {
   const call = (number: string): boolean => {
     if (!client || state.value !== 'ready' || busy.value) return false
     dialling.value = true
+    failure.value = null
+    ack = setTimeout(() => failDial({}), DIAL_ACK_MS)
     client.call(toDialable(number))
     return true
   }
@@ -95,5 +124,5 @@ export const useSoftphone = defineStore('softphone', () => {
   const setHeld = (v: boolean): void => { if (connected.value) { if (v) client?.hold(); else client?.unhold() } }
   const dtmf = (k: string): void => { if (connected.value) client?.dtmf(k) }
 
-  return { state, ringing, dialling, connected, ended, busy, start, stop, call, answer, hangup, setMuted, setHeld, dtmf }
+  return { failure, state, ringing, dialling, connected, ended, busy, start, stop, call, answer, hangup, setMuted, setHeld, dtmf }
 })

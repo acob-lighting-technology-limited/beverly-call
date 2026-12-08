@@ -154,6 +154,7 @@ const onTouchEnd = (e: TouchEvent) => { if (touchY - e.changedTouches[0]!.client
           <div v-if="held" id="hd2">On hold</div>
           <button v-if="call.direction === 'outbound' && phone.state === 'ready' && !phone.busy && !talked" class="chipb" @click="dial"><Icon name="phone" />Call from this browser</button>
           <div v-else-if="phone.dialling" class="sub">Calling…</div>
+          <div v-else-if="phone.failure" class="sub" role="alert">{{ phone.failure }}</div>
           <div v-else-if="phone.state === 'unavailable'" class="sub" role="status">Browser phone not connected. Reconnecting…</div>
           <div v-hover-scroll class="ctx" role="group" aria-label="Caller context">
             <button v-if="call.customer" class="chipb" @click="openChip('meter')"><Icon name="bolt" />{{ call.customer.meter }}</button>

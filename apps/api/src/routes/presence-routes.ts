@@ -1,3 +1,4 @@
+import { NO_PHONE } from '../routing/pick-agent.js'
 import type { FastifyPluginAsync } from 'fastify'
 import { assignLanguagesSchema, setPresenceSchema, type LanguageCode, type PresenceRow, type PresenceStatus } from '@beverly-call/shared'
 import type { AppDeps } from '../app.js'
@@ -49,6 +50,8 @@ export const presenceRoutes = ({ pool }: AppDeps): FastifyPluginAsync => async (
     const me = req.session!.user
     // Every role is written explicitly, so a person whose Beverly role changed does not keep a stale marker.
     const adminSkills = me.role === 'admin' ? (body.data.takeCalls ? ['vending', ADMIN_SKILL] : [ADMIN_SKILL]) : me.role === 'supervisor' ? ['vending', SUPERVISOR_SKILL] : ['vending']
+    // A browser whose phone is not signed in cannot ring, so routing must pass it over.
+    const skills = body.data.phoneReady === false ? [...adminSkills, NO_PHONE] : adminSkills
     const assigned = (await assignments())[me.id]
     const languages = assigned ?? body.data.languages
     const r = await pool.query<{ status: PresenceStatus }>(
@@ -61,7 +64,7 @@ export const presenceRoutes = ({ pool }: AppDeps): FastifyPluginAsync => async (
          -- an agent on a live call stays busy until wrap-up, whatever the browser reports
          status = case when call_centre.agent_presence.status in ('busy','acw') and excluded.status = 'available' then call_centre.agent_presence.status else excluded.status end
        returning status`,
-      [me.id, me.name, clientNameFor(me.id), body.data.status, languages, adminSkills])
+      [me.id, me.name, clientNameFor(me.id), body.data.status, languages, skills])
     // The browser learns the status that actually applies (a person on a live call stays busy) without a second request.
     return reply.header('x-presence-status', r.rows[0]?.status ?? body.data.status)
       .header('x-presence-languages', languages.join(',')).header('x-languages-assigned', assigned ? '1' : '0').code(204).send()

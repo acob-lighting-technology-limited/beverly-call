@@ -17,7 +17,7 @@ import StatusPicker from '@/components/StatusPicker.vue'
 import PresenceBar from '@/components/PresenceBar.vue'
 import { usePresence } from '@/stores/presence'
 import { useSoftphone } from '@/stores/softphone'
-import { clearRinging, refreshFloat, showRinging } from '@/lib/call-alerts'
+import { autoFloat, clearRinging, refreshFloat, showRinging } from '@/lib/call-alerts'
 import { startRingtone, stopRingtone, unlockAudio } from '@/lib/ringtone'
 import IncomingCallScreen from '@/components/IncomingCallScreen.vue'
 import { useToast } from '@/stores/toast'
@@ -55,6 +55,9 @@ const takesCalls = computed(() => session.takesCalls)
 watch(() => session.user?.id, (id) => {
   if (id) { inbox.start(session.user?.role); void presence.start() } else { inbox.stop(); presence.stop() }
 }, { immediate: true })
+watch(() => softphone.failure, (m) => { if (m) toast.show(m) })
+/* Tell the server at once when the browser phone comes up or drops, so calls are only sent where they can ring. */
+watch(() => softphone.state, (s) => { if (session.takesCalls && (s === 'ready' || s === 'unavailable')) void presence.beat() })
 /* Agents, supervisors and admins who switched it on take calls in the browser. */
 watch(() => (session.takesCalls ? session.user!.id : null), async (id) => {
   softphone.stop()
@@ -69,7 +72,9 @@ watch(() => softphone.ringing, (from) => {
   void showRinging(from, settings.p.sounds && settings.p.ringtone === 'device')
 })
 document.addEventListener('pointerdown', unlockAudio, { once: true })
-watch(() => [softphone.state, softphone.ringing, softphone.connected], refreshFloat)
+watch(() => [softphone.state, softphone.ringing, softphone.dialling, softphone.connected], refreshFloat)
+/* In a call: float by itself when the agent switches away, and warn before closing, which would cut the call. */
+watch(() => softphone.busy, (busy) => autoFloat(softphone, busy))
 /* Answer or Decline pressed on the system notification. Only the tab that is ringing reacts. */
 navigator.serviceWorker?.addEventListener('message', (e: MessageEvent<{ type?: string; action?: string }>) => {
   if (e.data?.type !== 'call' || !softphone.ringing) return

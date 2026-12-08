@@ -16,10 +16,10 @@ const rawEvent = z.object({
   clientDialedNumber: z.string().max(80).optional(),
   durationInSeconds: z.coerce.number().int().min(0).default(0),
   // AT sends an empty string when nothing was recorded.
-  recordingUrl: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
+  recordingUrl: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional().catch(undefined)),
   hangupCause: z.string().max(64).optional(),
   dialDurationInSeconds: z.coerce.number().int().min(0).optional().catch(undefined),
-  dtmfDigits: z.string().max(8).optional(),
+  dtmfDigits: z.string().max(8).optional().catch(undefined),
   amount: z.string().max(32).optional(),
 })
 
@@ -35,7 +35,7 @@ export function parseCallEvent(body: unknown, username?: string): CallEvent | nu
   if (!p.success) return null
   const e = p.data
   const prefix = username ? `${username}.` : null
-  const fromClient = prefix && e.callerNumber.startsWith(prefix) ? e.callerNumber.slice(prefix.length) : undefined
+  const fromClient = prefix && e.callerNumber.toLowerCase().startsWith(prefix.toLowerCase()) ? e.callerNumber.slice(prefix.length) : undefined
   return {
     ...(fromClient ? { fromClient, dialledNumber: e.clientDialedNumber } : {}),
     sessionId: e.sessionId, active: e.isActive === '1', direction: e.direction, callerNumber: e.callerNumber,
@@ -65,7 +65,7 @@ export function renderAction(a: CallAction, username?: string, audio?: PromptAud
   }
   switch (a.kind) {
     case 'language_menu':
-      return `${XML}<Response><GetDigits timeout="15" numDigits="1" callbackUrl="${esc(a.callbackUrl)}">${speak('menu')}</GetDigits>${a.fallbackUrl ? `<Redirect>${esc(a.fallbackUrl)}</Redirect>` : `<Say>${PROMPTS.noChoice}</Say>`}</Response>`
+      return `${XML}<Response><GetDigits timeout="8" numDigits="1" callbackUrl="${esc(a.callbackUrl)}">${speak('menu')}</GetDigits>${a.fallbackUrl ? `<Redirect>${esc(a.fallbackUrl)}</Redirect>` : `<Say>${PROMPTS.noChoice}</Say>`}</Response>`
     case 'dial_agent':
       return `${XML}<Response>${speak('hold', a.language)}<Dial phoneNumbers="${esc(username ? `${username}.${a.clientName}` : a.clientName)}" record="true"${a.callerId ? ` callerId="${esc(a.callerId)}"` : ''}${ringback(a.language)}/>${a.missedUrl ? `<Redirect>${esc(a.missedUrl)}</Redirect>` : ''}</Response>`
     case 'queue': {
