@@ -46,7 +46,7 @@ function go(): void { emit('close'); void router.push(`/${related.value}`) }
 <template>
   <Modal :open="open" :title="label" @close="emit('close')">
     <div class="ss" role="group" aria-label="Period" style="margin-bottom: 8px">
-      <button v-for="p in (['24h', '7d', '30d'] as MetricPeriod[])" :key="p" :class="{ on: period === p }" @click="period = p">{{ p }}</button></div>
+      <button v-for="p in (['24h', '7d', '30d'] as MetricPeriod[])" :key="p" :class="{ on: period === p }" @click="period = p">{{ p === '24h' ? 'Today' : p }}</button></div>
     <p v-if="loading" style="color: var(--mut)">Loading…</p>
     <p v-else-if="error" role="alert" style="color: var(--badt)">{{ error }}</p>
     <template v-else-if="data">

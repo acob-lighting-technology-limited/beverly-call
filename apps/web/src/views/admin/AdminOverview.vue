@@ -105,7 +105,7 @@ const online = computed(() => agentSegments.value.reduce((a, s) => a + s.value, 
     </div>
 
     <div class="stat-grid">
-      <div class="c"><StatCard icon="phone" label="Calls, 24h" :value="calls24.data.value?.current ?? today.data.value?.calls ?? 0" :delta="calls24.data.value?.deltaPct ?? null" :spark="spark(calls24.data.value)" /></div>
+      <div class="c"><StatCard icon="phone" label="Calls today" :value="calls24.data.value?.current ?? today.data.value?.calls ?? 0" :delta="calls24.data.value?.deltaPct ?? null" :spark="spark(calls24.data.value)" /></div>
       <div class="c"><StatCard icon="clock" label="Handle time" :value="handle" :delta="handle24.data.value?.deltaPct ?? null" invert :spark="spark(handle24.data.value)" /></div>
       <div class="c"><StatCard icon="check" label="Service level" :value="`${w?.serviceLevelPct ?? 0}%`" :delta="sl24.data.value?.deltaPct ?? null" :spark="spark(sl24.data.value)" /></div>
       <div class="c"><StatCard icon="alert" label="Abandoned" :value="`${w?.abandonedPct ?? 0}%`" :delta="aband24.data.value?.deltaPct ?? null" invert :spark="spark(aband24.data.value)" /></div>
@@ -124,8 +124,8 @@ const online = computed(() => agentSegments.value.reduce((a, s) => a + s.value, 
     </div>
 
     <div class="c s6">
-      <div class="hd"><Icon name="phone" /><b>Calls, last 24 hours</b><span v-if="calls24.data.value" class="pill" :class="calls24.data.value.deltaPct >= 0 ? 'ok' : 'bad'">{{ calls24.data.value.deltaPct >= 0 ? 'Up' : 'Down' }} {{ Math.abs(calls24.data.value.deltaPct) }}%</span></div>
-      <LineChart :series="calls24.data.value?.series ?? []" label="Calls in the last 24 hours" />
+      <div class="hd"><Icon name="phone" /><b>Calls today, by hour</b><span v-if="calls24.data.value" class="pill" :class="calls24.data.value.deltaPct >= 0 ? 'ok' : 'bad'">{{ calls24.data.value.deltaPct >= 0 ? 'Up' : 'Down' }} {{ Math.abs(calls24.data.value.deltaPct) }}%</span></div>
+      <LineChart :series="calls24.data.value?.series ?? []" label="Calls today, by hour" />
     </div>
     <div class="c s6">
       <div class="hd"><Icon name="clock" /><b>Calls per hour, today</b></div>

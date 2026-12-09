@@ -297,7 +297,7 @@ describe('wall, reports and metrics', () => {
   it('reports: totals, extras (heatmap, forecast, leaderboard, cost, languages) and metric trends', async () => {
     const sup = await h.as('sup1@x.test')
     await seedCalls()
-    expect((await h.get('/api/reports?range=1', sup)).json).toMatchObject({ calls: 4, firstCallResolvedPct: 50 })
+    expect((await h.get('/api/reports?range=1', sup)).json).toMatchObject({ calls: 4, firstCallResolvedPct: 67 })   // 2 resolved of the 3 answered calls
     const x = (await h.get('/api/reports/extras?range=7', sup)).json
     expect(x.heatmap).toHaveLength(7)
     expect(x.heatmap.flat().reduce((a: number, b: number) => a + b, 0)).toBe(4)
@@ -307,8 +307,9 @@ describe('wall, reports and metrics', () => {
     expect(x.languages).toEqual(expect.arrayContaining([{ language: 'ha', count: 1 }]))
     const m = (await h.get('/api/metrics/calls?period=24h', sup)).json
     expect(m).toMatchObject({ key: 'calls', unit: 'calls', current: expect.any(Number) })
-    expect(m.series).toHaveLength(24)
+    expect(m.series.length).toBeGreaterThanOrEqual(1)   // today so far: one bar per hour since midnight, Lagos
     expect(m.series.reduce((a: number, s: { value: number }) => a + s.value, 0)).toBe(4)
+    expect(m.current).toBe(4)
     expect((await h.get('/api/metrics/calls?period=30d', sup)).json.series).toHaveLength(30)
     for (const key of ['handle_time', 'abandoned', 'service_level', 'open_cases', 'overdue_cases']) expect((await h.get(`/api/metrics/${key}?period=7d`, sup)).status).toBe(200)
     expect((await h.get('/api/metrics/evil;drop?period=24h', sup)).status).toBe(400)

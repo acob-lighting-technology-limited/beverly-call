@@ -37,6 +37,14 @@ const STATUS_LABEL: Record<string, string> = { available: 'Available', busy: 'On
 const STATUS_TONE: Record<string, string> = { available: 'ok', busy: 'vi', acw: 'vi', break: 'ye', away: 'bad' }
 const rows = computed(() => [...(presence.data.value ?? [])].sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name)))
 const board = computed(() => (extras.data.value?.leaderboard ?? []).map((l) => ({ label: l.name, value: l.calls, sub: l.avgRating === null ? 'No ratings yet' : `Rated ${l.avgRating} of 5` })))
+const counts = computed(() => {
+  const n = { available: 0, busy: 0, acw: 0, break: 0, offline: 0 }
+  for (const p of rows.value) { if (!p.online) n.offline++; else if (p.status === 'away') n.break++; else n[p.status as 'available' | 'busy' | 'acw' | 'break']++ }
+  return [
+    { id: 'available', label: 'Available', n: n.available, tone: 'ok' }, { id: 'busy', label: 'On a call', n: n.busy, tone: 'vi' },
+    { id: 'acw', label: 'Wrap-up', n: n.acw, tone: 'vi' }, { id: 'break', label: 'Break / away', n: n.break, tone: 'ye' }, { id: 'off', label: 'Offline', n: n.offline, tone: 'off' },
+  ]
+})
 const RANGES: { id: ReportRange; label: string }[] = [{ id: '1', label: 'Today' }, { id: '7', label: '7 days' }, { id: '30', label: '30 days' }]
 </script>
 
@@ -53,6 +61,7 @@ const RANGES: { id: ReportRange; label: string }[] = [{ id: '1', label: 'Today' 
     <div class="c s7 w2">
       <div class="hd"><Icon name="users" /><b>Team right now</b></div>
       <StateBanner :loading="presence.loading.value && !presence.data.value" :error="presence.error.value" what="the team" />
+      <div v-if="rows.length" class="tm-stats"><div v-for="c in counts" :key="c.id" class="tm-stat" :class="c.tone"><b>{{ c.n }}</b><span>{{ c.label }}</span></div></div>
       <ul v-if="rows.length" class="tm-list">
         <li v-for="p in rows" :key="p.agentId">
           <button class="tm-row" :class="{ off: !p.online }" @click="opened = p">
@@ -88,6 +97,13 @@ const RANGES: { id: ReportRange; label: string }[] = [{ id: '1', label: 'Today' 
 .bento > .c > .hd { gap: var(--sp-3); margin-bottom: var(--sp-3); }
 .bento > .c > .hd > .i { box-sizing: content-box; width: 20px; height: 20px; padding: 10px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .bento > .c > .hd > b { font-weight: var(--fw-medium); }
+.tm-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.tm-stat { display: grid; gap: 2px; padding: 10px 12px; border-radius: var(--r-lg); background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--text-muted); }
+.tm-stat b { font-size: 24px; font-weight: var(--fw-medium); line-height: 1; font-variant-numeric: tabular-nums; }
+.tm-stat span { color: var(--text-muted); font-size: var(--fs-xs); }
+.tm-stat.ok { border-top-color: var(--st-on, #50C23B); } .tm-stat.ye { border-top-color: var(--st-break, #e6a700); } .tm-stat.vi { border-top-color: #8b7cf6; }
+@media (max-width: 639px) { .tm-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1100px) { .tm-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .tm-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
 .tm-row { display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: var(--sp-3); width: 100%; height: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); text-align: left; font: inherit; color: inherit; cursor: pointer; transition: border-color var(--dur-fast), box-shadow var(--dur-fast); }
 .tm-row:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); box-shadow: var(--sh-1); }

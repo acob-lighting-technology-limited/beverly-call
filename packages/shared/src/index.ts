@@ -178,3 +178,10 @@ export const customerDetailSchema = z.object({
 export type CustomerDetail = z.infer<typeof customerDetailSchema>
 
 export * from './desk.js'
+
+/** What the analytics are built on, and whether the call records behind them are sound. Shown under the numbers. */
+export const dataCheckSchema = z.object({
+  timezone: z.string(), now: z.string(), periodStart: z.string(), latestCallAt: z.string().nullable(),
+  issues: z.array(z.object({ id: z.string(), label: z.string(), count: z.number().int() })),
+})
+export type DataCheck = z.infer<typeof dataCheckSchema>

@@ -1,10 +1,11 @@
 import type { FastifyPluginAsync } from 'fastify'
-import { DEFAULT_ALERT_LIMITS, alertLimitsSchema, auditQuerySchema, type AuditPage, metricKeySchema, metricPeriodSchema, reportRangeSchema, type LanguageCode, type Metric, type MetricKey, type Recording, type Report, type ReportExtras, type WallSnapshot } from '@beverly-call/shared'
+import { DEFAULT_ALERT_LIMITS, alertLimitsSchema, auditQuerySchema, type AuditPage, type DataCheck, metricKeySchema, metricPeriodSchema, reportRangeSchema, type LanguageCode, type Metric, type Recording, type Report, type ReportExtras, type WallSnapshot } from '@beverly-call/shared'
 import type { AppDeps } from '../app.js'
 import { requireRole } from '../auth/guards.js'
 import { auditAs } from '../audit/audit-request.js'
 import { staffNames } from '../beverly/staff-directory.js'
 import { TZ } from '../time.js'
+import { KPI_SQL, KPI_SQL_C, bucketGrid, change, metricValue, pct, toKpis, windowSql, type Days, type KpiRow } from '../analytics/windows.js'
 import { LINE_CLOSED } from '../telephony/carrier.js'
 import { StorageUnavailable } from '../storage/recording-storage.js'
 import { recordingStorage } from '../storage/index.js'
@@ -100,26 +101,27 @@ export const monitorRoutes = ({ env, pool, fetchImpl, storage }: AppDeps): Fasti
   app.get<{ Querystring: { range?: string } }>('/reports', { preHandler: lead }, async (req, reply): Promise<Report | void> => {
     const range = reportRangeSchema.safeParse(req.query.range ?? '1')
     if (!range.success) return reply.code(400).send({ error: 'range must be 1, 7 or 30' })
-    const days = Number(range.data)
+    const days = Number(range.data) as Days
+    const w = windowSql(days)
     const unit = days === 1 ? 'hour' : 'day'
+    const label = days === 1 ? 'HH24' : 'Dy DD'
     const [tot, buckets, issues] = await Promise.all([
-      pool.query<{ n: string; avg: string | null; fcr: string }>(
-        `select count(*) n, avg(extract(epoch from ended_at - started_at))::int avg,
-                count(*) filter (where disposition = 'Resolved on the call') fcr
-         from call_centre.calls where started_at > now() - ($1 || ' days')::interval`, [days]),
+      pool.query<KpiRow>(`select ${KPI_SQL} from call_centre.calls where started_at >= ${w.from} and started_at < ${w.to}`),
+      // Every hour of today so far, or every day of the window, zero-filled: a quiet hour is a bar of 0, not a missing bar.
       pool.query<{ label: string; n: string }>(
-        `select to_char(date_trunc('${unit}', started_at at time zone '${TZ}'), '${unit === 'hour' ? 'HH24' : 'Dy DD'}') label, count(*) n
-         from call_centre.calls where started_at > now() - ($1 || ' days')::interval
-         group by date_trunc('${unit}', started_at at time zone '${TZ}') order by date_trunc('${unit}', started_at at time zone '${TZ}')`, [days]),
+        `select to_char(b.bucket, '${label}') label, count(c.id) n
+         from ${bucketGrid(days, unit)}
+         left join call_centre.calls c on date_trunc('${unit}', c.started_at at time zone '${TZ}') = b.bucket and c.started_at >= ${w.from} and c.started_at < ${w.to}
+         group by b.bucket order by b.bucket`),
       pool.query<{ category: string; n: string }>(
-        `select category, count(*) n from call_centre.tickets where created_at > now() - ($1 || ' days')::interval
-         group by category order by n desc limit 5`, [days]),
+        `select category, count(*) n from call_centre.tickets where created_at >= ${w.from} and created_at < ${w.to}
+         group by category order by n desc limit 5`),
     ])
-    const n = Number(tot.rows[0]?.n ?? 0)
+    const k = toKpis(tot.rows[0])
     return {
-      calls: n, avgHandleSeconds: Number(tot.rows[0]?.avg ?? 0),
-      firstCallResolvedPct: n ? Math.round((Number(tot.rows[0]?.fcr ?? 0) / n) * 100) : 0,
-      buckets: buckets.rows.map((b) => ({ label: b.label, calls: Number(b.n) })),
+      calls: k.total, avgHandleSeconds: k.handleSeconds,
+      firstCallResolvedPct: pct(k.resolved, k.answered) ?? 0,
+      buckets: buckets.rows.map((x) => ({ label: x.label, calls: Number(x.n) })),
       topIssues: issues.rows.map((i) => ({ issue: i.category.replaceAll('_', ' '), count: Number(i.n) })),
     }
   })
@@ -128,71 +130,111 @@ export const monitorRoutes = ({ env, pool, fetchImpl, storage }: AppDeps): Fasti
   app.get<{ Querystring: { range?: string } }>('/reports/extras', { preHandler: lead }, async (req, reply): Promise<ReportExtras | void> => {
     const range = reportRangeSchema.safeParse(req.query.range ?? '7')
     if (!range.success) return reply.code(400).send({ error: 'range must be 1, 7 or 30' })
-    const days = Number(range.data)
+    const days = Number(range.data) as Days
+    const w = windowSql(days)
     const names = await staffNames(env, req.session!.beverlyToken, fetchImpl, pool)
     const [heat, kpi, board, langs] = await Promise.all([
       pool.query<{ dow: number; h: number; n: string }>(
         `select extract(isodow from started_at at time zone '${TZ}')::int dow, extract(hour from started_at at time zone '${TZ}')::int h, count(*) n from call_centre.calls
          where started_at > now() - interval '28 days' group by 1, 2`),
-      pool.query<{ total: string; abandoned: string; sl: string; cost: string | null }>(
-        `select count(*) total, count(*) filter (where answered_at is null and ended_at is not null) abandoned,
-                count(*) filter (where answered_at is not null and answered_at - started_at <= ($2 || ' seconds')::interval) sl, avg(cost_ngn) cost
-         from call_centre.calls where direction = 'inbound' and started_at > now() - ($1 || ' days')::interval`, [days, SL_SECONDS]),
+      pool.query<KpiRow>(`select ${KPI_SQL} from call_centre.calls where started_at >= ${w.from} and started_at < ${w.to}`),
       pool.query<{ agent: string; n: string; rating: string | null }>(
         `select agent_crm_id agent, count(*) n, avg(rating) rating from call_centre.calls
-         where agent_crm_id is not null and started_at > now() - ($1 || ' days')::interval group by 1 order by n desc limit 10`, [days]),
+         where agent_crm_id is not null and started_at >= ${w.from} and started_at < ${w.to} group by 1 order by n desc limit 10`),
       pool.query<{ language: LanguageCode; n: string }>(
-        `select language, count(*) n from call_centre.calls where started_at > now() - ($1 || ' days')::interval group by 1 order by n desc`, [days]),
+        `select language, count(*) n from call_centre.calls where started_at >= ${w.from} and started_at < ${w.to} group by 1 order by n desc`),
     ])
     const heatmap = Array.from({ length: 7 }, () => Array<number>(24).fill(0))
     for (const x of heat.rows) heatmap[x.dow - 1]![x.h] = Number(x.n)
-    // Forecast: the average of the same weekday over the last four weeks.
+    // Forecast: the average of the same weekday over the last four weeks, with weekdays taken in Lagos, not the server's own zone.
     const dayTotals = heatmap.map((row) => Math.round(row.reduce((a, b) => a + b, 0) / 4))
-    const forecast = Array.from({ length: 7 }, (_, i) => {
-      const d = new Date(Date.now() + (i + 1) * 864e5)
-      return { day: d.toLocaleDateString('en-GB', { weekday: 'short' }), calls: dayTotals[(d.getDay() + 6) % 7] ?? 0 }
-    })
-    const total = Number(kpi.rows[0]?.total ?? 0)
+    const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+    const todayIdx = WEEKDAYS.indexOf(new Date().toLocaleDateString('en-GB', { timeZone: TZ, weekday: 'short' }))
+    const forecast = Array.from({ length: 7 }, (_, i) => { const idx = (todayIdx + i + 1) % 7; return { day: WEEKDAYS[idx]!, calls: dayTotals[idx] ?? 0 } })
+    const k = toKpis(kpi.rows[0])
     return {
       heatmap, forecast,
       leaderboard: board.rows.map((b) => ({ agentId: b.agent, name: names.get(b.agent) ?? b.agent, calls: Number(b.n), avgRating: b.rating === null ? null : Math.round(Number(b.rating) * 10) / 10 })),
-      avgCostNgn: kpi.rows[0]?.cost == null ? null : Math.round(Number(kpi.rows[0].cost) * 100) / 100,
-      serviceLevelPct: total ? Math.round((Number(kpi.rows[0]?.sl ?? 0) / total) * 100) : 100,
-      abandonedPct: total ? Math.round((Number(kpi.rows[0]?.abandoned ?? 0) / total) * 1000) / 10 : 0,
+      avgCostNgn: k.cost === null ? null : Math.round(k.cost * 100) / 100,
+      serviceLevelPct: pct(k.inSl, k.inbound) ?? 100,
+      abandonedPct: pct(k.abandoned, k.inbound, 1) ?? 0,
       languages: langs.rows.map((l) => ({ language: l.language, count: Number(l.n) })),
     }
   })
 
-  /** Trend for one KPI tile over 24h, 7d or 30d. Keys and units are whitelisted, so nothing user-supplied reaches the SQL. */
+  /**
+   * Trend for one KPI tile. 24h is today so far, hour by hour; 7d and 30d are that many Lagos days, today included.
+   * "current" is the value for the whole window and deltaPct is that window against the one before it, same elapsed length.
+   */
   app.get<{ Params: { key: string }; Querystring: { period?: string } }>('/metrics/:key', { preHandler: lead }, async (req, reply): Promise<Metric | void> => {
     const key = metricKeySchema.safeParse(req.params.key)
     const period = metricPeriodSchema.safeParse(req.query.period ?? '24h')
     if (!key.success || !period.success) return reply.code(400).send({ error: 'Unknown metric or period' })
-    const P = { '24h': { unit: 'hour', n: 24, fmt: 'HH24' }, '7d': { unit: 'day', n: 7, fmt: 'Dy' }, '30d': { unit: 'day', n: 30, fmt: 'DD Mon' } }[period.data]
-    const M: Record<MetricKey, { table: string; ts: string; expr: string; unit: string }> = {
-      calls: { table: 'call_centre.calls', ts: 'started_at', expr: 'count(*)', unit: 'calls' },
-      handle_time: { table: 'call_centre.calls', ts: 'started_at', expr: 'coalesce(round(avg(extract(epoch from ended_at - started_at)) filter (where ended_at is not null)), 0)', unit: 'seconds' },
-      abandoned: { table: 'call_centre.calls', ts: 'started_at', expr: "count(*) filter (where direction = 'inbound' and answered_at is null and ended_at is not null)", unit: 'calls' },
-      service_level: { table: 'call_centre.calls', ts: 'started_at', expr: `coalesce(round(100.0 * count(*) filter (where direction = 'inbound' and answered_at is not null and answered_at - started_at <= interval '${SL_SECONDS} seconds') / nullif(count(*) filter (where direction = 'inbound'), 0)), 0)`, unit: '%' },
-      open_cases: { table: 'call_centre.tickets', ts: 'created_at', expr: `count(*) filter (where status in ('OPEN','INVESTIGATING'))`, unit: 'cases' },
-      overdue_cases: { table: 'call_centre.tickets', ts: 'created_at', expr: `count(*) filter (where status in ('OPEN','INVESTIGATING') and sla_due_at < now())`, unit: 'cases' },
+    const P = { '24h': { unit: 'hour' as const, days: 1 as Days, fmt: 'HH24' }, '7d': { unit: 'day' as const, days: 7 as Days, fmt: 'Dy' }, '30d': { unit: 'day' as const, days: 30 as Days, fmt: 'DD Mon' } }[period.data]
+    const w = windowSql(P.days)
+    const grid = bucketGrid(P.days, P.unit)
+    const UNITS = { calls: 'calls', handle_time: 'seconds', abandoned: '%', service_level: '%', open_cases: 'cases', overdue_cases: 'cases' } as const
+
+    let series: { label: string; value: number }[]
+    let current: number
+    let deltaPct = 0
+    if (key.data === 'calls' || key.data === 'handle_time' || key.data === 'abandoned' || key.data === 'service_level') {
+      const k = key.data
+      const [per, now, before] = await Promise.all([
+        pool.query<KpiRow & { label: string }>(
+          `select to_char(b.bucket, '${P.fmt}') label, ${KPI_SQL_C}
+           from ${grid}
+           left join call_centre.calls c on date_trunc('${P.unit}', c.started_at at time zone '${TZ}') = b.bucket and c.started_at >= ${w.from} and c.started_at < ${w.to}
+           group by b.bucket order by b.bucket`),
+        pool.query<KpiRow>(`select ${KPI_SQL} from call_centre.calls where started_at >= ${w.from} and started_at < ${w.to}`),
+        pool.query<KpiRow>(`select ${KPI_SQL} from call_centre.calls where started_at >= ${w.prevFrom} and started_at < ${w.prevTo}`),
+      ])
+      series = per.rows.map((r) => ({ label: r.label, value: metricValue(k, toKpis(r)) ?? 0 }))
+      const cur = metricValue(k, toKpis(now.rows[0])); const prev = metricValue(k, toKpis(before.rows[0]))
+      current = cur ?? 0
+      deltaPct = cur !== null && prev !== null ? (change(cur, prev) ?? 0) : 0
+    } else {
+      // Case counts: current is how many are open (or overdue) right now; the series is how many of those were opened in each period.
+      const open = "status in ('OPEN','INVESTIGATING')"
+      const cond = key.data === 'open_cases' ? open : `${open} and sla_due_at < now()`
+      const [per, live] = await Promise.all([
+        pool.query<{ label: string; v: string }>(
+          `select to_char(b.bucket, '${P.fmt}') label, count(t.id) v from ${grid}
+           left join call_centre.tickets t on date_trunc('${P.unit}', t.created_at at time zone '${TZ}') = b.bucket and t.created_at >= ${w.from} and ${cond.replaceAll(/\b(status|sla_due_at)\b/g, 't.$1')}
+           group by b.bucket order by b.bucket`),
+        pool.query<{ v: string }>(`select count(*) v from call_centre.tickets where ${cond}`),
+      ])
+      series = per.rows.map((x) => ({ label: x.label, value: Number(x.v) }))
+      current = Number(live.rows[0]?.v ?? 0)
     }
-    const m = M[key.data]
-    const r = await pool.query<{ label: string; v: string }>(
-      `select to_char(b.bucket, '${P.fmt}') label, coalesce(a.v, 0) v
-       from generate_series(date_trunc('${P.unit}', now() at time zone '${TZ}') - ($1 || ' ${P.unit}s')::interval, date_trunc('${P.unit}', now() at time zone '${TZ}'), '1 ${P.unit}'::interval) b(bucket)
-       left join (select date_trunc('${P.unit}', ${m.ts} at time zone '${TZ}') bucket, ${m.expr} v from ${m.table}
-                  where ${m.ts} >= (date_trunc('${P.unit}', now() at time zone '${TZ}') - ($1 || ' ${P.unit}s')::interval) at time zone '${TZ}' group by 1) a on a.bucket = b.bucket
-       order by b.bucket`, [P.n - 1])
-    const series = r.rows.map((x) => ({ label: x.label, value: Number(x.v) }))
     const vals = series.map((s) => s.value)
-    const first = vals[0] ?? 0
-    const last = vals[vals.length - 1] ?? 0
     return {
-      key: key.data, period: period.data, unit: m.unit, current: last, low: Math.min(...vals), high: Math.max(...vals),
-      avg: Math.round((vals.reduce((a, b) => a + b, 0) / Math.max(1, vals.length)) * 10) / 10,
-      deltaPct: first ? Math.round(((last - first) / first) * 100) : 0, series,
+      key: key.data, period: period.data, unit: UNITS[key.data], current, low: Math.min(...vals), high: Math.max(...vals),
+      avg: Math.round((vals.reduce((a, b) => a + b, 0) / Math.max(1, vals.length)) * 10) / 10, deltaPct, series,
     }
+  })
+
+  /**
+   * The footing under every number: the zone and start of "today", and a count of call records that would make a figure wrong
+   * (unfinished for hours, ending before they start, dated in the future). An empty list means the numbers can be trusted.
+   */
+  app.get('/reports/check', { preHandler: lead }, async (): Promise<DataCheck> => {
+    const w = windowSql(1)
+    const r = await pool.query<{ ts: string; start: string; latest: Date | null; stale: string; backwards: string; future: string; noanswer: string }>(
+      `select to_char(now() at time zone '${TZ}', 'YYYY-MM-DD"T"HH24:MI:SS') ts, to_char(${w.from} at time zone '${TZ}', 'YYYY-MM-DD"T"HH24:MI:SS') start,
+              (select max(started_at) from call_centre.calls) latest,
+              (select count(*) from call_centre.calls where ended_at is null and started_at < now() - interval '3 hours') stale,
+              (select count(*) from call_centre.calls where (ended_at is not null and ended_at < started_at) or (answered_at is not null and answered_at < started_at)) backwards,
+              (select count(*) from call_centre.calls where started_at > now() + interval '5 minutes') future,
+              (select count(*) from call_centre.calls where answered_at is not null and agent_crm_id is null and direction = 'inbound' and started_at >= ${w.from}) noanswer`)
+    const x = r.rows[0]!
+    const issues = [
+      { id: 'unfinished', label: 'Calls still open after 3 hours (left out of handle time)', count: Number(x.stale) },
+      { id: 'backwards', label: 'Calls that end or are answered before they start', count: Number(x.backwards) },
+      { id: 'future', label: 'Calls dated in the future', count: Number(x.future) },
+      { id: 'unassigned', label: 'Answered calls today with no agent recorded', count: Number(x.noanswer) },
+    ].filter((i) => i.count > 0)
+    return { timezone: TZ, now: x.ts, periodStart: x.start, latestCallAt: x.latest ? x.latest.toISOString() : null, issues }
   })
 
   /** One page of the audit log, newest first, with an optional text filter. Offsets are validated integers; the filter is a bound parameter. */

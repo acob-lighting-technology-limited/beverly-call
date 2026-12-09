@@ -3,7 +3,7 @@
  * Desk settings an admin tunes, as a searchable list of rows. Each row shows its current value and opens in place.
  * Used by: AdminView.
  */
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { AlertLimits, CallBackMode, Outage, StaffUser } from '@beverly-call/shared'
 import Icon from '@/components/Icon.vue'
 import StateBanner from '@/components/StateBanner.vue'
@@ -85,8 +85,14 @@ const shown = computed(() => {
   return q ? rows.value.filter((r) => `${r.title} ${r.summary} ${r.words}`.toLowerCase().includes(q)) : rows.value
 })
 const groups = computed(() => (['Calls', 'Team and alerts'] as const).map((g) => ({ name: g, rows: shown.value.filter((r) => r.group === g) })).filter((g) => g.rows.length))
+const wide = ref(false)
+const ready = ref(false)
+let mq: MediaQueryList | null = null
+const onMq = (): void => { wide.value = !!mq?.matches; if (wide.value && !openId.value) openId.value = 'callback' }
+onMounted(() => { mq = window.matchMedia('(min-width: 1024px)'); mq.addEventListener('change', onMq); ready.value = true; onMq() })
+onUnmounted(() => mq?.removeEventListener('change', onMq))
 const openId = ref<string | null>(null)
-const toggle = (id: string): void => { openId.value = openId.value === id ? null : id }
+const toggle = (id: string): void => { openId.value = openId.value === id && !wide.value ? null : id }
 </script>
 
 <template>
@@ -94,13 +100,16 @@ const toggle = (id: string): void => { openId.value = openId.value === id ? null
     <p v-if="!canEdit" class="ban" role="status">Read-only{{ session.viewAs ? ' while previewing another role' : '' }}.</p>
     <div class="st-find"><Icon name="search" /><input v-model="query" type="search" placeholder="Search settings" aria-label="Search settings" autocomplete="off" /></div>
 
+    <div class="st-list">
     <section v-for="g in groups" :key="g.name" class="st-group" :aria-label="g.name">
       <h3 class="st-gh">{{ g.name }}</h3>
       <div v-for="r in g.rows" :key="r.id" class="st-row" :class="{ open: openId === r.id }">
         <button class="st-head" :aria-expanded="openId === r.id" :aria-controls="`st-${r.id}`" @click="toggle(r.id)">
           <span class="st-ico" aria-hidden="true"><Icon :name="r.icon" /></span><span class="st-txt"><b>{{ r.title }}</b><span class="st-sum">{{ r.summary }}</span></span><Icon name="rgt" class="st-chev" />
         </button>
+        <Teleport v-if="ready" to="#st-detail" :disabled="!wide">
         <div v-show="openId === r.id" :id="`st-${r.id}`" class="st-body">
+          <header class="st-dh"><span class="st-ico" aria-hidden="true"><Icon :name="r.icon" /></span><span class="st-txt"><b>{{ r.title }}</b><span class="st-sum">{{ r.summary }}</span></span></header>
 
           <template v-if="r.id === 'number'">
             <p class="adm-sub">The number customers call. It is set where the phone line is connected, so it cannot be changed here.</p>
@@ -143,8 +152,11 @@ const toggle = (id: string): void => { openId.value = openId.value === id ? null
             <div v-if="canEdit" class="btns"><button class="st-add" @click="addReply"><Icon name="plus" />Add reply</button><button class="y st-save" @click="save('saved_replies', replies.filter(Boolean), 'Saved replies')"><Icon name="check" />Save</button></div>
           </template>
         </div>
+        </Teleport>
       </div>
     </section>
+    </div>
+    <aside id="st-detail" class="st-detail" aria-live="polite"></aside>
     <p v-if="!groups.length" class="adm-sub st-none" role="status">No settings match "{{ query }}".</p>
   </div>
 </template>
@@ -209,4 +221,21 @@ const toggle = (id: string): void => { openId.value = openId.value === id ? null
 .st-body .btns { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); }
 .st-none { text-align: center; padding: var(--sp-5); }
 @media (max-width: 639px) { .st-head { padding: 10px 12px; } .st-body { margin: 0 12px; } }
+.st-dh { display: none; }
+.st-detail { display: none; }
+@media (min-width: 1024px) {
+  .st { max-width: 1120px; grid-template-columns: 380px minmax(0, 1fr); align-items: start; column-gap: var(--sp-5); }
+  .st > .ban, .st > .st-none { grid-column: 1 / -1; }
+  .st-find { grid-column: 1; }
+  .st-list { grid-column: 1; display: grid; gap: var(--sp-4); }
+  .st-detail { display: block; grid-column: 2; grid-row: 1 / span 3; position: sticky; top: var(--sp-4); min-height: 360px; padding: var(--sp-5); border-radius: var(--r-xl, 24px); background: var(--panel); border: 1px solid var(--line); box-shadow: var(--sh-2); }
+  .st-row { border-radius: var(--r-lg); }
+  .st-row.open { background: color-mix(in srgb, var(--accent) 10%, var(--panel)); box-shadow: none; }
+  .st-row .st-body { display: none !important; }
+  .st-detail .st-body { margin: 0; padding: 0; border: 0; gap: var(--sp-3); max-width: 560px; }
+  .st-detail .st-body[style*="display: none"] { display: none !important; }
+  .st-dh { display: flex; align-items: center; gap: var(--sp-3); padding-bottom: var(--sp-4); margin-bottom: var(--sp-2); border-bottom: 1px solid var(--line); }
+  .st-dh .st-txt b { font-size: var(--fs-lg, 18px); }
+  .st-chev { transform: none !important; }
+}
 </style>

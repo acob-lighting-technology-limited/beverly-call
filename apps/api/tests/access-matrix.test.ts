@@ -34,7 +34,7 @@ const MATRIX: Record<string, R[] | null> = {
   'GET /api/notifications': STAFF, 'POST /api/notifications/read': STAFF, 'GET /api/handover': STAFF, 'POST /api/handover': STAFF,
   'GET /api/replies': STAFF, 'GET /api/outages': STAFF, 'GET /api/push/key': STAFF, 'PUT /api/push/prefs': STAFF, 'POST /api/push/subscribe': STAFF, 'POST /api/push/unsubscribe': STAFF,
   'GET /api/wall': LEAD, 'GET /api/recordings': LEAD, 'POST /api/recordings/:id/hold': LEAD, 'GET /api/recordings/:id/url': LEAD,
-  'GET /api/reports': LEAD, 'GET /api/reports/extras': LEAD, 'GET /api/metrics/:key': LEAD, 'GET /api/audit': ADMIN,
+  'GET /api/reports': LEAD, 'GET /api/reports/extras': LEAD, 'GET /api/reports/check': LEAD, 'GET /api/metrics/:key': LEAD, 'GET /api/audit': ADMIN,
   'GET /api/coaching': LEAD, 'POST /api/coaching': LEAD, 'GET /api/coaching/inbox': AGENT, 'POST /api/monitor': LEAD,
   'GET /api/qa/sample': LEAD, 'POST /api/qa/:callId': LEAD,
   'GET /api/admin/settings/:key': LEAD, 'PUT /api/admin/settings/:key': ADMIN, 'GET /api/admin/retention': ADMIN, 'PUT /api/admin/agents/:id/languages': ADMIN,
