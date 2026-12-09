@@ -143,9 +143,10 @@ export type AlertLimits = z.infer<typeof alertLimitsSchema>
 export const DEFAULT_ALERT_LIMITS: AlertLimits = { longestWaitSeconds: 60, abandonRatePct: 5, creditDays: 7 }
 
 /** When incoming calls are turned away unanswered and called back, so the menu and the wait are never paid for. */
-export const callBackSchema = z.object({ mode: z.enum(['off', 'no_agent', 'always']) })
+/** `central` is the central desk: people who are rung first whatever their status, and whatever language the caller chose. */
+export const callBackSchema = z.object({ mode: z.enum(['off', 'no_agent', 'always']), central: z.array(z.string().min(1).max(64)).max(20).default([]) })
 export type CallBackMode = z.infer<typeof callBackSchema>['mode']
-export const DEFAULT_CALL_BACK: z.infer<typeof callBackSchema> = { mode: 'off' }
+export const DEFAULT_CALL_BACK: z.infer<typeof callBackSchema> = { mode: 'off', central: [] }
 
 export const callFlowStepSchema = z.object({ id: z.string().min(1).max(32), title: z.string().min(1).max(40), detail: z.string().max(80) })
 export const callFlowSchema = z.array(callFlowStepSchema).min(1).max(12)

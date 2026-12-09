@@ -283,3 +283,38 @@ describe('voicemail ended by hanging up', () => {
     expect((await h.pool.query(`select 1 from call_centre.notifications where title = 'New voicemail'`)).rowCount).toBeGreaterThan(0)
   })
 })
+
+describe('central desk', () => {
+  const setDesk = (central: string[]) => h.pool.query(`insert into call_centre.settings (key, value, updated_by) values ('call_back', $1, '${A1}') on conflict (key) do update set value = excluded.value`, [JSON.stringify({ mode: 'off', central })])
+  const status = async () => (await h.pool.query<{ status: string }>('select status from call_centre.agent_presence')).rows[0]!.status
+
+  it('rings a central desk member on break, whatever language the caller chose', async () => {
+    const a = await h.as('agent1@x.test')
+    await h.send('PUT', '/api/presence', a, { status: 'break', languages: ['en'] })
+    await hook(h, VOICE, ev({ sessionId: 'N' })); expect((await hook(h, VOICE, ev({ sessionId: 'N', dtmfDigits: '2' }))).body).toContain('agents are busy')   // not on the desk yet
+    await h.pool.query('delete from call_centre.callbacks'); await h.pool.query('delete from call_centre.calls')
+    await setDesk([A1])
+    await hook(h, VOICE, ev({ sessionId: 'D' }))
+    expect((await hook(h, VOICE, ev({ sessionId: 'D', dtmfDigits: '2' }))).body).toContain(`<Dial phoneNumbers="cc${A1.replace(/-/g, '')}"`)   // Hausa, which they do not speak
+    expect(await status()).toBe('busy')
+  })
+
+  it('does not ring a second call to someone already on one, even while their browser reports Break', async () => {
+    const a = await h.as('agent1@x.test')
+    await h.send('PUT', '/api/presence', a, { status: 'break', languages: ['en'] })
+    await setDesk([A1])
+    await hook(h, VOICE, ev({ sessionId: 'D1' })); await hook(h, VOICE, ev({ sessionId: 'D1', dtmfDigits: '1' }))
+    await h.send('PUT', '/api/presence', a, { status: 'break', languages: ['en'] })      // the next heartbeat
+    expect(await status()).toBe('busy')
+    await hook(h, VOICE, ev({ sessionId: 'D2' }))
+    expect((await hook(h, VOICE, ev({ sessionId: 'D2', dtmfDigits: '1' }))).body).not.toContain('<Dial ')
+  })
+
+  it('passes over a desk member whose phone is not signed in', async () => {
+    const a = await h.as('agent1@x.test')
+    await h.send('PUT', '/api/presence', a, { status: 'away', languages: ['en'], phoneReady: false })
+    await setDesk([A1])
+    await hook(h, VOICE, ev())
+    expect((await hook(h, VOICE, ev({ dtmfDigits: '1' }))).body).not.toContain('<Dial ')
+  })
+})

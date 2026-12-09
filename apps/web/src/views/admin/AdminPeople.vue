@@ -34,4 +34,7 @@ const { mode: rolesMode, set: setRolesMode } = useViewMode('admin-roles')
 
 <style scoped>
 .adm-sub { display: block; color: var(--text-muted); font-size: var(--fs-sm); margin: var(--sp-1) 0 0; }
+.bento > .c > .hd { gap: var(--sp-3); margin-bottom: var(--sp-3); }
+.bento > .c > .hd > .i { box-sizing: content-box; width: 20px; height: 20px; padding: 10px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.bento > .c > .hd > b { font-weight: var(--fw-medium); }
 </style>

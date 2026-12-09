@@ -56,12 +56,17 @@ const needsAttention = computed(() => !!retention.data.value && (retention.data.
 
 /* Connections: one dense line per service. Everything comes from the theme's tokens (surface, ink, line and the status pairs
    --ok/--okt and --ye/--yet), so it follows light, dark, every palette, glass and high contrast without any colour of its own. */
-.cx-card .hd { gap: 8px; }
+.bento > .c > .hd { gap: var(--sp-3); margin-bottom: var(--sp-3); }
+.bento > .c > .hd > .i { box-sizing: content-box; width: 20px; height: 20px; padding: 10px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.bento > .c > .hd > b { font-weight: var(--fw-medium); }
+.cx-card .hd { gap: var(--sp-3); }
 .cx-sum { margin-left: auto; padding: 2px 10px; border-radius: var(--r-pill); font-size: 11px; line-height: 1.5; white-space: nowrap; font-variant-numeric: tabular-nums;
   background: var(--ok); color: var(--okt); }
 .cx-sum.warn { background: var(--ye); color: var(--yet); }
 .cx-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 6px; }
-.cx { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 8px; min-height: 34px; padding: 6px 10px; border-radius: 12px;
+.cx { transition: border-color var(--dur-fast); }
+.cx:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+.cx { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 8px; min-height: 44px; padding: 8px 12px; border-radius: 14px;
   background: var(--panel); border: 1px solid var(--line); color: var(--ink); font-size: 12.5px; }
 .cx-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--st-on); box-shadow: 0 0 0 3px color-mix(in srgb, var(--st-on) 25%, transparent); }
 .cx-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

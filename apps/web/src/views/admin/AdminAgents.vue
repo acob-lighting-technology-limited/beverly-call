@@ -5,12 +5,10 @@ import { LANGUAGE_NAMES, type LanguageCode, type PresenceRow, type ReportExtras,
 import Icon from '@/components/Icon.vue'
 import StateBanner from '@/components/StateBanner.vue'
 import BarList from '@/components/charts/BarList.vue'
-import ViewToggle from '@/components/ViewToggle.vue'
 import Modal from '@/components/Modal.vue'
 import AgentProfileCard from '@/components/AgentProfileCard.vue'
 import { api } from '@/lib/api'
 import { useResource } from '@/lib/use-resource'
-import { useViewMode } from '@/lib/use-view-mode'
 import { clock } from '@/lib/format'
 import { useSession } from '@/stores/session'
 import { useToast } from '@/stores/toast'
@@ -20,7 +18,6 @@ const opened = ref<PresenceRow | null>(null)
 const presence = useResource(() => api<PresenceRow[]>('/presence'))
 const extras = useResource(() => api<ReportExtras>(`/reports/extras?range=${range.value}`))
 watch(range, () => void extras.reload())
-const { mode, set } = useViewMode('admin-agents')
 
 const session = useSession()
 const toast = useToast()
@@ -56,17 +53,16 @@ const RANGES: { id: ReportRange; label: string }[] = [{ id: '1', label: 'Today' 
     <div class="c s7 w2">
       <div class="hd"><Icon name="users" /><b>Team right now</b></div>
       <StateBanner :loading="presence.loading.value && !presence.data.value" :error="presence.error.value" what="the team" />
-      <div class="vt-row"><ViewToggle :model-value="mode" @update:model-value="set" /></div>
-      <div class="scroll" :class="mode === 'cards' ? 'dv-cards' : 'dv-table'"><table class="rt"><thead><tr><th>Agent</th><th>Status</th><th>Languages</th><th>Time in status</th></tr></thead>
-        <tbody>
-          <tr v-for="p in rows" :key="p.agentId" tabindex="0" style="cursor: pointer" @click="opened = p" @keydown.enter="opened = p">
-            <td data-label="Agent"><b style="font-weight: 400">{{ p.name }}</b><span v-if="p.admin" class="pill vi" style="margin-left: 6px">Admin</span><small style="display: block; color: var(--mut)">View profile and analytics</small></td>
-            <td data-label="Status"><span class="pill" :class="p.online ? STATUS_TONE[p.status] : 'vi'">{{ p.online ? STATUS_LABEL[p.status] : 'Offline' }}</span></td>
-            <td data-label="Languages">{{ p.languages.map((l) => LANGUAGE_NAMES[l] ?? l).join(', ') || '—' }}</td>
-            <td data-label="Time in status">{{ p.online ? clock(p.sinceSeconds) : '—' }}</td>
-          </tr>
-          <tr v-if="presence.data.value && !rows.length" class="dte"><td colspan="4">Nobody has signed in yet.</td></tr>
-        </tbody></table></div>
+      <ul v-if="rows.length" class="tm-list">
+        <li v-for="p in rows" :key="p.agentId">
+          <button class="tm-row" :class="{ off: !p.online }" @click="opened = p">
+            <span class="tm-av" aria-hidden="true">{{ p.name.slice(0, 1).toUpperCase() }}<i class="tm-dot" :class="p.online ? STATUS_TONE[p.status] : 'vi'"></i></span>
+            <span class="tm-txt"><b>{{ p.name }}<span v-if="p.admin" class="pill vi">Admin</span></b><small>{{ p.languages.map((l) => LANGUAGE_NAMES[l] ?? l).join(', ') || 'No languages set' }}</small></span>
+            <span class="tm-st"><span class="pill" :class="p.online ? STATUS_TONE[p.status] : 'vi'">{{ p.online ? STATUS_LABEL[p.status] : 'Offline' }}</span><small>{{ p.online ? clock(p.sinceSeconds) : 'View profile' }}</small></span>
+          </button>
+        </li>
+      </ul>
+      <p v-else-if="presence.data.value" class="ag-empty">Nobody has signed in yet.</p>
     </div>
     <Modal :open="!!opened" :title="opened?.name ?? 'Agent'" wide @close="opened = null">
       <fieldset v-if="opened && !opened.admin && session.role === 'admin'" class="ag-lang">
@@ -89,4 +85,20 @@ const RANGES: { id: ReportRange; label: string }[] = [{ id: '1', label: 'Today' 
 .ag-lang .btns { flex-basis: 100%; }
 .ag-range { margin: 0 0 var(--sp-3); max-width: 340px; }
 .ag-empty { color: var(--text-muted); margin: 0; }
+.bento > .c > .hd { gap: var(--sp-3); margin-bottom: var(--sp-3); }
+.bento > .c > .hd > .i { box-sizing: content-box; width: 20px; height: 20px; padding: 10px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.bento > .c > .hd > b { font-weight: var(--fw-medium); }
+.tm-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.tm-row { display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: var(--sp-3); width: 100%; height: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); text-align: left; font: inherit; color: inherit; cursor: pointer; transition: border-color var(--dur-fast), box-shadow var(--dur-fast); }
+.tm-row:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); box-shadow: var(--sh-1); }
+.tm-row.off { opacity: .72; }
+.tm-av { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 18%, transparent); font-weight: var(--fw-medium); font-size: 18px; }
+.tm-dot { position: absolute; right: -3px; bottom: -3px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--panel); background: var(--text-muted); }
+.tm-dot.ok { background: var(--st-on, #50C23B); } .tm-dot.vi { background: var(--text-muted); } .tm-dot.ye { background: var(--st-break, #e6a700); } .tm-dot.bad { background: #ff6363; }
+.tm-txt, .tm-st { width: 100%; display: grid; gap: 3px; min-width: 0; justify-items: start; text-align: left; }
+.tm-st { width: auto; justify-items: end; text-align: right; }
+.tm-txt > *, .tm-st > * { text-align: inherit; justify-self: start; }
+.tm-st > * { justify-self: end; }
+.tm-txt b { display: flex; justify-content: flex-start; align-items: center; gap: 6px; font-weight: var(--fw-medium); }
+.tm-txt small, .tm-st small { color: var(--text-muted); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 </style>

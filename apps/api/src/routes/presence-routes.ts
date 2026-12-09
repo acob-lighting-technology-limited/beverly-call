@@ -61,8 +61,8 @@ export const presenceRoutes = ({ pool }: AppDeps): FastifyPluginAsync => async (
          name = excluded.name, client_name = excluded.client_name, languages = excluded.languages, last_seen = now(),
          skills = case when $6::text[] is null then call_centre.agent_presence.skills else $6::text[] end,
          idle_since = case when call_centre.agent_presence.status <> excluded.status and not (call_centre.agent_presence.status in ('busy','acw') and excluded.status = 'available') then now() else call_centre.agent_presence.idle_since end,
-         -- an agent on a live call stays busy until wrap-up, whatever the browser reports
-         status = case when call_centre.agent_presence.status in ('busy','acw') and excluded.status = 'available' then call_centre.agent_presence.status else excluded.status end
+         -- an agent on a live call stays busy until wrap-up, whatever the browser reports (a central desk member can be heartbeating Break)
+         status = case when call_centre.agent_presence.status in ('busy','acw') and excluded.status in ('available','break','away') then call_centre.agent_presence.status else excluded.status end
        returning status`,
       [me.id, me.name, clientNameFor(me.id), body.data.status, languages, skills])
     // The browser learns the status that actually applies (a person on a live call stays busy) without a second request.

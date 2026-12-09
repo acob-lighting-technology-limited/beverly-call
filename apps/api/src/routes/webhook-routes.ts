@@ -1,12 +1,12 @@
 import type { FastifyPluginAsync } from 'fastify'
-import { CALL_ALERT, callBackSchema } from '@beverly-call/shared'
+import { CALL_ALERT, callBackSchema, DEFAULT_CALL_BACK } from '@beverly-call/shared'
 import type { AppDeps } from '../app.js'
 import { parseRating, type CallAction, type CallEvent } from '../telephony/carrier.js'
 import { createCarrier, webhookSecret } from '../telephony/index.js'
 import { toE164 } from '../telephony/provider.js'
 import { phoneTail } from '../beverly/beverly-api.js'
 import { LANGUAGE_DIGITS } from '../routing/ivr.js'
-import { pickAgent, type Candidate } from '../routing/pick-agent.js'
+import { pickAgent, pickCentral, type Candidate } from '../routing/pick-agent.js'
 import { agentsOnShift } from '../shifts/store.js'
 import { notify, webPushSender } from '../notify/notify.js'
 import { LINE_CLOSED } from '../telephony/carrier.js'
@@ -65,18 +65,23 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     return cands.filter((c) => onShift.has(c.agentId))
   }
 
+  /** The admin's call handling: whether to call back instead of answering, and who is on the central desk. */
+  async function handling(): Promise<{ mode: 'off' | 'no_agent' | 'always'; central: string[] }> {
+    const s = await pool.query<{ value: unknown }>(`select value from call_centre.settings where key = 'call_back'`)
+    const parsed = callBackSchema.safeParse(s.rows[0]?.value)
+    return parsed.success ? parsed.data : { ...DEFAULT_CALL_BACK }
+  }
+
   /**
    * Decided before the call is answered, while it still costs nothing: if the admin's setting says so, refuse it and
    * leave a callback instead. The language is not known yet, so any free agent counts.
    */
   async function turnAway(ev: CallEvent, call: CallRow): Promise<CallAction | null> {
-    const s = await pool.query<{ value: unknown }>(`select value from call_centre.settings where key = 'call_back'`)
-    const setting = callBackSchema.safeParse(s.rows[0]?.value)
-    const mode = setting.success ? setting.data.mode : 'off'
+    const { mode, central } = await handling()
     if (mode === 'off') return null
     if (mode === 'no_agent') {
       const free = await agentsToOffer()
-      if (Object.values(LANGUAGE_DIGITS).some((l) => pickAgent(free, l, Date.now()))) return null
+      if (pickCentral(free, central, Date.now()) || Object.values(LANGUAGE_DIGITS).some((l) => pickAgent(free, l, Date.now()))) return null
     }
     await addCallback(call, ev.callerNumber, call.language, mode === 'always' ? 'Call back requested' : 'No agent available')
     await pool.query(`update call_centre.calls set queue = 'general', disposition = 'no_agent', ended_at = coalesce(ended_at, now()) where id = $1`, [call.id])
@@ -143,7 +148,9 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     const language = (lang ?? call.language) as Lang
 
     const working = (await agentsToOffer()).filter((c) => !tried.includes(c.agentId))
-    const agent = pickAgent(working, language, Date.now())
+    // The central desk is rung first, on break or away too and whatever the language.
+    const desk = pickCentral(working, (await handling()).central, Date.now())
+    const agent = desk ?? pickAgent(working, language, Date.now())
 
     if (!agent) {
       // Someone who speaks the language is on the phone or wrapping up: hold the caller instead of turning them away.
@@ -157,7 +164,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
       return noAgent(ev, call, language)
     }
     // Claim the agent atomically: only succeeds if they are still available.
-    const claim = await pool.query(`update call_centre.agent_presence set status = 'busy' where agent_crm_id = $1 and status = 'available'`, [agent.agentId])
+    const claim = await pool.query(`update call_centre.agent_presence set status = 'busy' where agent_crm_id = $1 and status = any($2::text[])`, [agent.agentId, desk ? ['available', 'break', 'away'] : ['available']])
     if (!claim.rowCount) return route(ev, { ...call, agent_crm_id: null }, noKey, tried)
     await pool.query('update call_centre.calls set agent_crm_id = $2, answered_at = now() where id = $1', [call.id, agent.agentId])
     await notify(pool, send, { userId: agent.agentId, category: 'sys', tone: 'ok', title: CALL_ALERT.incoming, body: ev.callerNumber, link: '/call', urgent: true })

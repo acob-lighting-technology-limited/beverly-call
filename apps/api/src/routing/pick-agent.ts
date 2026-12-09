@@ -17,6 +17,16 @@ export const PRESENCE_TTL_MS = 90_000
 export const NO_PHONE = 'no_phone'
 
 /**
+ * The central desk: people named by the admin who are rung first. Break and Away do not matter, nor does the caller's
+ * language. Someone on a call or in wrap-up, not seen lately, or without a signed-in phone is passed over.
+ */
+export function pickCentral(cands: Candidate[], desk: readonly string[], nowMs: number): Candidate | null {
+  const eligible = cands.filter((c) =>
+    desk.includes(c.agentId) && ['available', 'break', 'away'].includes(c.status) && nowMs - c.lastSeenMs <= PRESENCE_TTL_MS && c.skills.includes('vending') && !c.skills.includes(NO_PHONE))
+  return eligible.length ? eligible.reduce((best, c) => (c.idleSinceMs < best.idleSinceMs ? c : best)) : null
+}
+
+/**
  * Longest-idle-first routing. Only agents who are available, recently seen, speak the caller's language and
  * have the skill are eligible. Returns null when nobody qualifies, which triggers the callback offer.
  */
