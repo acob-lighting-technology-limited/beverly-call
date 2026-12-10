@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { LanguageCode } from '@beverly-call/shared'
 import type { Env } from '../config/env.js'
 import type { FetchLike } from '../beverly/beverly-auth.js'
-import { PROMPTS, promptAudio, recordingFor, type PromptAudio } from '../routing/ivr.js'
+import { PROMPTS, promptAudio, promptText, recordingFor, type PromptAudio } from '../routing/ivr.js'
 import { ProviderUnavailable, toE164, type CommunicationsProvider } from './provider.js'
 import { secretFrom, secretMatches, type CallAction, type CallEvent, type Carrier, type CarrierWebhooks } from './carrier.js'
 
@@ -43,14 +43,14 @@ type Verb = Record<string, unknown>
 export function renderAction(a: CallAction, ev: CallEvent, agentDomain: string | undefined, audio?: PromptAudio): Verb[] {
   const speak = (key: 'hold' | 'noAgent', language?: LanguageCode): Verb => {
     const url = recordingFor(audio, key, language)
-    return url ? { verb: 'play', url } : { verb: 'say', text: PROMPTS[key] }
+    return url ? { verb: 'play', url } : { verb: 'say', text: promptText(key) }
   }
   const menu = recordingFor(audio, 'menu')
   switch (a.kind) {
     case 'language_menu':
       if (ev.gatherTimedOut) return [{ verb: 'say', text: PROMPTS.noChoice }, { verb: 'hangup' }]
       return [
-        { verb: 'gather', input: ['digits'], numDigits: 1, timeout: 10, actionHook: a.callbackUrl, ...(menu ? { play: { url: menu } } : { say: { text: PROMPTS.menu } }) },
+        { verb: 'gather', input: ['digits'], numDigits: 1, timeout: 10, actionHook: a.callbackUrl, ...(menu ? { play: { url: menu } } : { say: { text: promptText('menu') } }) },
         { verb: 'say', text: PROMPTS.noChoice }, { verb: 'hangup' },
       ]
     case 'dial_agent':

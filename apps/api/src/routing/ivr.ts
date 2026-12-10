@@ -13,9 +13,13 @@ export function promptAudio(base?: string, files?: string): PromptAudio | undefi
   if (!base || !files) return undefined
   return { base: base.replace(/\/$/, ''), files: new Set(files.split(',').map((f) => f.trim()).filter(Boolean)) }
 }
-/** The recording for a prompt in the caller's language, or undefined to speak the English text. */
-export function recordingFor(audio: PromptAudio | undefined, key: 'menu' | 'hold' | 'noAgent' | 'voicemail' | 'thanks' | 'ringback' | 'queue', language?: LanguageCode): string | undefined {
-  const file = key === 'menu' ? 'menu' : `${language ?? 'en'}/${key}`
+/**
+ * The recording for a prompt in the caller's language, or undefined to speak the English text.
+ * At Christmas a "christmas/menu" recording, when listed, replaces the normal menu one.
+ */
+export function recordingFor(audio: PromptAudio | undefined, key: 'menu' | 'hold' | 'noAgent' | 'voicemail' | 'thanks' | 'ringback' | 'queue', language?: LanguageCode, now = new Date()): string | undefined {
+  const seasonal = key === 'menu' && isChristmasSeason(now) && audio?.files.has('christmas/menu')
+  const file = seasonal ? 'christmas/menu' : key === 'menu' ? 'menu' : `${language ?? 'en'}/${key}`
   return audio?.files.has(file) ? `${audio.base}/${file}.mp3` : undefined
 }
 
@@ -29,3 +33,24 @@ export const PROMPTS = {
   voicemail: 'All of our agents are busy. Please leave your name and message after the beep, then press the hash key. We will call you back.',
   thanks: 'Thank you. We will call you back shortly.',
 } as const
+
+const lagos = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Lagos', month: 'numeric', day: 'numeric' })
+
+/**
+ * 1 December to 6 January inclusive, Lagos time: the same window as the web app's Christmas look.
+ * SEASONAL_THEME: "off" disables it, "christmas" forces it on to try it out.
+ */
+export function isChristmasSeason(now = new Date(), override = process.env.SEASONAL_THEME): boolean {
+  const mode = override?.trim().toLowerCase()
+  if (mode === 'off') return false
+  if (mode === 'christmas') return true
+  const parts = lagos.formatToParts(now)
+  const pick = (type: string) => Number(parts.find((p) => p.type === type)?.value)
+  return pick('month') === 12 || (pick('month') === 1 && pick('day') <= 6)
+}
+
+/** The words to speak. In season the opening greeting wishes the caller well. */
+export function promptText(key: keyof typeof PROMPTS, now = new Date()): string {
+  if (key === 'menu' && isChristmasSeason(now)) return `Season's greetings from all of us. ${PROMPTS.menu}`
+  return PROMPTS[key]
+}
