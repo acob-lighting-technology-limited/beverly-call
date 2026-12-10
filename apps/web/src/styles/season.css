@@ -1,0 +1,63 @@
+/* Christmas season. lib/season.ts sets html[data-season="christmas"]. */
+
+/* Pine backgrounds. Accent colours stay those of the chosen palette. */
+html:root[data-season="christmas"][data-theme="light"] {
+  --g1: #f4f9f6; --g2: #e6f1ea; --g3: #d3e8dc; --line: #cbdfd3;
+  --orb1: rgba(200, 22, 31, .16); --orb2: rgba(15, 122, 58, .18); --orb3: rgba(212, 160, 23, .16);
+}
+
+html:root[data-season="christmas"][data-theme="dark"] {
+  --page: #0b1410; --g1: #101b15; --g2: #12241b; --g3: #173527; --line: #2f4539; --card: #192820;
+  --orb1: rgba(200, 22, 31, .24); --orb2: rgba(15, 122, 58, .28); --orb3: rgba(212, 160, 23, .18);
+}
+
+/* Ribbon along the top of the window, and across the top of printed reports. */
+html[data-season="christmas"]::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 3px;
+  z-index: 2147483000;
+  pointer-events: none;
+  background: repeating-linear-gradient(90deg, #c8161f 0 28px, #d4a017 28px 36px, #0f7a3a 36px 64px, #d4a017 64px 72px);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* Faint drifting snow over the page. Clicks pass through. */
+html[data-season="christmas"][data-season-snow="on"]::after {
+  content: "";
+  position: fixed;
+  inset: -140px 0 0 0;
+  z-index: 2147482000;
+  pointer-events: none;
+  opacity: .3;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cpath d='M21 34H39M25.5 26.2L34.5 41.8M34.5 26.2L25.5 41.8M94 80H106M97 74.8L103 85.2M103 74.8L97 85.2M49.5 112H58.5M51.8 108.1L56.2 115.9M56.2 108.1L51.8 115.9M114.5 18H121.5M116.2 15L119.8 21M119.8 15L116.2 21' stroke='%238fb8a5' stroke-opacity='0.5' stroke-width='1.6' stroke-linecap='round' fill='none'/%3E%3C/svg%3E");
+  animation: season-drift 24s linear infinite;
+}
+
+@keyframes season-drift { to { transform: translateY(140px); } }
+
+.season-controls { position: fixed; right: 16px; bottom: calc(150px + env(safe-area-inset-bottom, 0px)); z-index: 40; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.season-button { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); box-shadow: 0 4px 16px rgba(0, 0, 0, .2); font-size: 18px; cursor: pointer; }
+.season-panel { min-width: 200px; padding: 6px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); box-shadow: 0 12px 32px rgba(0, 0, 0, .25); }
+.season-panel[hidden] { display: none; }
+.season-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 10px; font-size: 13px; cursor: pointer; }
+.season-row input { width: 16px; height: 16px; accent-color: #0f7a3a; }
+.season-greeting { position: fixed; top: 76px; left: 50%; transform: translateX(-50%); z-index: 2147483000; max-width: calc(100vw - 32px); white-space: nowrap; padding: 10px 18px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; box-shadow: 0 12px 32px rgba(0, 0, 0, .25); animation: season-greet 7s ease both; }
+
+@keyframes season-greet {
+  0%, 100% { opacity: 0; translate: 0 -12px; }
+  8%, 92% { opacity: 1; translate: 0 0; }
+}
+
+:root[data-rm] .season-greeting,
+html[data-rm][data-season="christmas"][data-season-snow="on"]::after { animation: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-season="christmas"][data-season-snow="on"]::after, .season-greeting { animation: none; }
+}
+
+@media print {
+  html[data-season="christmas"]::after, .season-controls, .season-greeting { display: none !important; }
+}
