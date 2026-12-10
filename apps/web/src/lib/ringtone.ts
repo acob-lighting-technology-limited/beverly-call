@@ -1,3 +1,4 @@
+import { stopSeasonMusic } from './season'
 /**
  * The incoming-call ringtone. Built-in tones are generated in the browser; an agent can also use their own sound file.
  * A web page cannot read the device's ringtone, so 'device' means: stay quiet here and let the system notification
@@ -101,6 +102,7 @@ export function startRingback(): void {
 
 /** Rings until stopRingtone(). */
 export function startRingtone(choice: Ringtone): void {
+  stopSeasonMusic()
   stopRingtone()
   if (choice === 'device') return
   const own = choice === 'custom' ? customSound() : null

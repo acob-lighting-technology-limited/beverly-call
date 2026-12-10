@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { LanguageCode } from '@beverly-call/shared'
 import type { Env } from '../config/env.js'
 import type { FetchLike } from '../beverly/beverly-auth.js'
-import { PROMPTS, promptAudio, recordingFor, type PromptAudio } from '../routing/ivr.js'
+import { PROMPTS, promptAudio, promptText, recordingFor, type PromptAudio } from '../routing/ivr.js'
 import { ProviderUnavailable, toE164, type CommunicationsProvider } from './provider.js'
 import { secretFrom, secretMatches, type CallAction, type CallEvent, type Carrier, type CarrierWebhooks, type SmsEvent } from './carrier.js'
 
@@ -66,7 +66,7 @@ export function renderAction(a: CallAction, username?: string, audio?: PromptAud
 function render(a: CallAction, username?: string, audio?: PromptAudio): string {
   const speak = (key: 'menu' | 'hold' | 'noAgent' | 'voicemail' | 'thanks', language?: LanguageCode): string => {
     const url = recordingFor(audio, key, language)
-    return url ? `<Play url="${esc(url)}"/>` : `<Say>${PROMPTS[key]}</Say>`
+    return url ? `<Play url="${esc(url)}"/>` : `<Say>${esc(promptText(key))}</Say>`
   }
   const ringback = (language?: LanguageCode, fallback?: string): string => {
     const url = recordingFor(audio, 'ringback', language) ?? fallback
