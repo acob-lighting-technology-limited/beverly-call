@@ -13,6 +13,7 @@ import { caseRoutes } from './routes/case-routes.js'
 import { callbackRoutes } from './routes/callback-routes.js'
 import { callRoutes } from './routes/call-routes.js'
 import { contactRoutes } from './routes/contact-routes.js'
+import { smsRoutes } from './routes/sms-routes.js'
 import { callLogRoutes } from './routes/call-log-routes.js'
 import { monitorRoutes } from './routes/monitor-routes.js'
 import { customerRoutes } from './routes/customer-routes.js'
@@ -114,6 +115,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(callRoutes(deps), { prefix: '/api' })
   await app.register(callLogRoutes(deps), { prefix: '/api' })
   await app.register(contactRoutes(deps), { prefix: '/api' })
+  await app.register(smsRoutes(deps), { prefix: '/api' })
   await app.register(monitorRoutes(deps), { prefix: '/api' })
   await app.register(supervisionRoutes(deps), { prefix: '/api' })
   await app.register(inboxRoutes(deps), { prefix: '/api' })

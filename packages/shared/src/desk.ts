@@ -52,10 +52,12 @@ export const activeCallSchema = z.object({
   answeredAt: z.string().nullable().optional(),
   /** The carrier has ended the call, whether or not the browser was told. */
   lineEnded: z.boolean().optional(),
+  /** Set when this number is in the contact book. */
+  contactId: z.string().nullable().optional(),
 })
 export type ActiveCall = z.infer<typeof activeCallSchema>
 /** I am held in wrap-up with no call on screen: the last call still to be written up, if there is one. */
-export type PendingWrapUp = { pending: boolean; call: { id: string; number: string } | null }
+export type PendingWrapUp = { pending: boolean; call: { id: string; number: string; name?: string | null } | null }
 /** Answer to "call this customer": the call now open on the agent's call screen, and the number to dial on their own phone or dialler. */
 export const placedCallSchema = z.object({ callId: z.string(), phone: z.string(), name: z.string() })
 export type PlacedCall = z.infer<typeof placedCallSchema>
@@ -320,13 +322,25 @@ export type Roster = z.infer<typeof rosterSchema>
 export const photoInputSchema = z.object({ contentType: z.enum(['image/jpeg', 'image/png', 'image/webp']), data: z.string().min(100).max(1_400_000) })
 
 /* ---- Call log ---- */
-export const callLogQuerySchema = z.object({ days: z.coerce.number().int().min(0).max(365).default(7), q: z.string().trim().max(60).default('') })
+export const callLogFilterSchema = z.enum(['all', 'missed', 'inbound', 'outbound'])
+export type CallLogFilter = z.infer<typeof callLogFilterSchema>
+export const callLogQuerySchema = z.object({
+  days: z.coerce.number().int().min(0).max(365).default(7), q: z.string().trim().max(60).default(''),
+  filter: callLogFilterSchema.default('all'),
+  /** Only the calls with this number, however it is written: the history of one person. */
+  number: z.string().trim().max(30).default(''),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0), limit: z.coerce.number().int().min(1).max(200).default(50),
+})
 export const callLogRowSchema = z.object({
   id: z.string(), startedAt: z.string(), direction: z.enum(['inbound', 'outbound']), number: z.string(), language: languageSchema,
   agentName: z.string().nullable(), outcome: z.string(), seconds: z.number().int().nullable(), customerName: z.string().nullable(),
+  /** Who to show on top: the saved contact, else the customer. Null when nobody has named this number. */
+  name: z.string().nullable(), contactId: z.string().nullable(), missed: z.boolean(),
   callsFromNumber: z.number().int(), costNgn: z.number().nullable(), recordingId: z.string().nullable(), callbackStatus: z.string().nullable(),
 })
 export type CallLogRow = z.infer<typeof callLogRowSchema>
+/** One page of the log. `total` counts what matches the filter; `calls`, `missed` and `numbers` cover the whole period and search. */
+export type CallLogPage = { rows: CallLogRow[]; total: number; calls: number; missed: number; numbers: number; offset: number; limit: number }
 export type CallLogDetail = CallLogRow & {
   customer: { id: string; name: string; meter: string } | null
   wrapNotes: string | null
@@ -336,11 +350,58 @@ export type CallLogDetail = CallLogRow & {
 }
 
 /* ---- Contact book and dialling ---- */
+/** A category's id. The list itself lives in the database and is edited in contact settings. */
+export const contactCategorySchema = z.string().regex(/^[a-z0-9_]{1,40}$/)
+export type ContactCategory = { id: string; label: string; byStation: boolean; contacts: number }
+export const categoryInputSchema = z.object({ label: z.string().trim().min(1).max(60), byStation: z.boolean().default(false) })
+
 export const contactSchema = z.object({
   name: z.string().trim().min(1).max(80), phone: z.string().trim().min(7).max(20),
   organisation: z.string().trim().max(80).optional(), note: z.string().trim().max(500).optional(),
+  categories: z.array(contactCategorySchema).max(20).default([]), stationId: z.string().trim().max(80).nullish(), smsOptOut: z.boolean().default(false),
 })
+/** Rows are checked one by one, so one bad line does not reject the whole sheet. */
+export const contactImportSchema = z.object({ contacts: z.array(z.record(z.string(), z.unknown())).min(1).max(500) })
+export type ContactImportResult = { added: number; existing: number; invalid: number }
 export const dialSchema = z.object({ phone: z.string().trim().min(7).max(20) })
-export type Contact = { id: string; name: string; phone: string; organisation: string | null; note: string | null; updatedAt: string }
+export type Contact = {
+  id: string; name: string; phone: string; organisation: string | null; note: string | null; updatedAt: string
+  categories: string[]; stationId: string | null; smsOptOut: boolean; calls: number; lastCallAt: string | null
+}
+export const contactQuerySchema = z.object({
+  q: z.string().trim().max(60).default(''), category: z.union([contactCategorySchema, z.literal('')]).default(''), station: z.string().trim().max(80).default(''),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0), limit: z.coerce.number().int().min(1).max(500).default(60),
+})
+export type ContactPage = { contacts: Contact[]; total: number; offset: number; limit: number }
+export type ContactGroups = { total: number; categories: ContactCategory[]; stations: Record<string, number>; allStations: string[] }
+
+/* ---- Bulk SMS ---- */
+export const SMS_MAX_RECIPIENTS = 2000
+export const SMS_MAX_LENGTH = 480
+export const smsAudienceSchema = z.object({
+  /** Everyone in the contact book in these categories. */
+  categories: z.array(contactCategorySchema).max(40).default([]),
+  /** Contacts filed under these mini grid stations. */
+  contactStations: z.array(z.string().trim().max(80)).max(200).default([]),
+  /** Beverly's own customers at these stations. */
+  stations: z.array(z.string().trim().max(80)).max(200).default([]),
+  /** Numbers typed or pasted in. */
+  numbers: z.array(z.string().trim().max(30)).max(SMS_MAX_RECIPIENTS).default([]),
+})
+export type SmsAudience = z.infer<typeof smsAudienceSchema>
+export const smsCampaignInputSchema = z.object({
+  title: z.string().trim().min(1).max(80), message: z.string().trim().min(1).max(SMS_MAX_LENGTH), audience: smsAudienceSchema,
+  /** The number of people the sender was shown and confirmed. */
+  expected: z.number().int().min(1),
+})
+export type SmsPreview = { recipients: number; duplicates: number; optedOut: number; invalid: number; sample: { phone: string; name: string | null }[]; limit: number; ready: boolean }
+export type SmsCampaign = { id: string; title: string; body: string; status: 'sending' | 'done' | 'cancelled'; by: string; createdAt: string; total: number; sent: number; failed: number; queued: number }
+export type SmsCampaignDetail = SmsCampaign & { recipients: { phone: string; name: string | null; status: string; error: string | null }[] }
+/** How many text messages one SMS is billed as. Anything outside the basic alphabet (emoji, some accents) halves the room. */
+export function smsParts(text: string): number {
+  const basic = /^[\x20-\x7E\n\r£¥èéùìòÇØøÅåÆæßÉÄÖÑÜ§¿äöñüà€]*$/.test(text)
+  const [one, many] = basic ? [160, 153] : [70, 67]
+  return text.length <= one ? 1 : Math.ceil(text.length / many)
+}
 export const phoneReportSchema = z.object({ stage: z.enum(['call_failed', 'registration_failed', 'line_open', 'answer_failed', 'one_way_audio']), code: z.string().max(40).optional(), reason: z.string().max(200).optional() })
 export type WaitingCallers = { count: number; since: string | null }

@@ -9,6 +9,7 @@ import { api } from '@/lib/api'
 import { shortDate } from '@/lib/format'
 import { PRESENCE_LABEL } from '@/lib/case-people'
 import { maskPhone } from '@/lib/mask'
+import { initials } from '@/lib/people'
 import { useSession } from '@/stores/session'
 import { useSettings } from '@/stores/settings'
 import { useToast } from '@/stores/toast'
@@ -44,7 +45,7 @@ const sms = ref('')
 async function sendSms(): Promise<void> {
   if (!props.call || !sms.value.trim()) return
   try { const r = await api<{ result: string }>('/customers/sms', { method: 'POST', body: JSON.stringify({ phone: props.call.number, text: sms.value.trim(), customerRef: props.call.customer?.id }) }); toast.show(r.result === 'sent' ? 'SMS sent' : 'SMS not sent: carrier not configured'); sms.value = '' }
-  catch { toast.show('SMS failed') }
+  catch (e) { toast.show(e instanceof Error ? e.message : 'SMS failed') }
 }
 async function scheduleCallback(): Promise<void> {
   if (!props.call) return
@@ -113,8 +114,8 @@ function openCustomer(): void { if (props.call?.customer) { ui.close(); void rou
     <p v-if="!call" style="color: var(--mut)">No active call.</p>
     <template v-else>
       <div v-if="ui.deskTab === 'contact'">
-        <div class="pc"><div class="pa">{{ call.name.slice(0, 2).toUpperCase() }}</div><b style="font-weight: 400; font-size: 18px">{{ call.customer?.name ?? 'Unknown caller' }}</b>
-          <div style="color: var(--mut)">{{ phone }}</div>
+        <div class="pc"><div class="pa">{{ initials(call.name) }}</div><b style="font-weight: 400; font-size: 18px" translate="no">{{ call.name !== call.number ? call.name : phone }}</b>
+          <div style="color: var(--mut)">{{ call.name !== call.number ? phone : 'Not saved yet' }}</div>
           <div class="ia"><button aria-label="Schedule callback" title="Book a callback" @click="scheduleCallback"><Icon name="clock" /></button>
             <button v-if="call.customer" aria-label="Open customer" title="Open customer" @click="openCustomer"><Icon name="user" /></button></div></div>
         <div class="dr"><div v-if="call.customer"><Icon name="bolt" /><div class="tx"><small>Meter number</small><b>{{ call.customer.meter }}</b></div><button aria-label="Copy meter" @click="copy(call.customer.meter)"><Icon name="copy" /></button></div>

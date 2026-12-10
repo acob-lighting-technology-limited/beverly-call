@@ -5,6 +5,7 @@ import type { ActiveCall } from '@beverly-call/shared'
 import Icon from '@/components/Icon.vue'
 import { api } from '@/lib/api'
 import { maskPhone } from '@/lib/mask'
+import { initials } from '@/lib/people'
 import { useSettings } from '@/stores/settings'
 import { useSoftphone } from '@/stores/softphone'
 
@@ -28,8 +29,9 @@ const number = computed(() => {
   const n = call.value?.number ?? phone.ringing ?? ''
   return settings.p.mask ? maskPhone(n) : n
 })
-const name = computed(() => (call.value && call.value.name !== call.value.number ? call.value.name : 'Unknown caller'))
-const initials = computed(() => (call.value?.customer ? name.value.split(' ').map((w) => w[0] ?? '').join('').slice(0, 2).toUpperCase() : '#'))
+const named = computed(() => !!call.value && call.value.name !== call.value.number)
+const name = computed(() => (named.value ? call.value!.name : number.value || 'Unknown caller'))
+const badge = computed(() => (named.value ? initials(call.value!.name) : '#'))
 const LANGUAGE: Record<string, string> = { en: 'English', ha: 'Hausa', yo: 'Yoruba', ig: 'Igbo', pcm: 'Pidgin' }
 
 function answer(): void { phone.answer(); void router.push('/call') }
@@ -39,9 +41,9 @@ function answer(): void { phone.answer(); void router.push('/call') }
   <div v-if="phone.ringing" ref="box" class="inc" role="alertdialog" aria-modal="true" aria-labelledby="inc-name" tabindex="-1">
     <div class="top">Incoming call<template v-if="call"> · {{ LANGUAGE[call.language] ?? call.language }}</template></div>
     <div class="mid">
-      <div class="av" aria-hidden="true">{{ initials }}</div>
-      <div id="inc-name" class="nm">{{ name }}</div>
-      <div class="sub">{{ number }}</div>
+      <div class="av" aria-hidden="true">{{ badge }}</div>
+      <div id="inc-name" class="nm" translate="no">{{ name }}</div>
+      <div class="sub">{{ named ? number : 'Not saved yet' }}</div>
       <div v-if="call" class="chips">
         <span v-if="call.customer?.meter"><Icon name="bolt" />{{ call.customer.meter }}</span>
         <span v-if="call.customer && call.customer.balance !== null"><Icon name="wallet" />NGN {{ call.customer.balance.toLocaleString('en-US') }}</span>

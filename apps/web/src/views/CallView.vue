@@ -95,6 +95,11 @@ onBeforeUnmount(() => { clearInterval(tick); clearInterval(poll); document.remov
 
 const initials = computed(() => (call.value?.name ?? '').replace(/[^A-Za-z ]/g, '').split(' ').map((w) => w[0] ?? '').join('').slice(0, 2).toUpperCase() || '#')
 const number = computed(() => (call.value ? (settings.p.mask ? maskPhone(call.value.number) : call.value.number) : ''))
+/** Whether anyone has named this number. If not, the number takes the top line. */
+const named = computed(() => !!call.value && call.value.name !== call.value.number)
+/** Offered at wrap-up for a caller nobody has saved yet. */
+const saveAs = ref('')
+watch(() => call.value?.id, () => { saveAs.value = '' })
 
 /* ---- clickable context chips open detail modals ---- */
 type Chip = 'meter' | 'wallet' | 'ticket' | 'outage' | null
@@ -142,7 +147,11 @@ async function saveWrap(): Promise<void> {
   if (!id) return
   try {
     await api(`/calls/${id}/wrap-up`, { method: 'POST', body: JSON.stringify({ outcome: outcome.value, notes: notes.value }) })
-    toast.show('Wrap-up saved'); owed.value = null; void presence.beat(); wrapOpen.value = false; talked.value = false; call.value = null; notes.value = ''; detail.value = null; wallet.value = null
+    const number = call.value?.number ?? owed.value?.call?.number
+    let unsaved = false
+    if (saveAs.value.trim() && number) await api('/contacts', { method: 'POST', body: JSON.stringify({ name: saveAs.value.trim(), phone: number }) }).catch(() => { unsaved = true })
+    saveAs.value = ''
+    toast.show(unsaved ? 'Wrap-up saved, but the contact was not' : 'Wrap-up saved'); owed.value = null; void presence.beat(); wrapOpen.value = false; talked.value = false; call.value = null; notes.value = ''; detail.value = null; wallet.value = null
     await presence.set('available'); await load()
   } catch { toast.show('Could not save the wrap-up') }
 }
@@ -168,6 +177,7 @@ const onTouchEnd = (e: TouchEvent) => { if (touchY - e.changedTouches[0]!.client
       <div v-if="loading" class="mid"><div class="sub">Checking for your active call…</div></div>
       <div v-else-if="!call && owed?.pending" class="mid">
         <div class="nm">Finish your last call</div>
+        <div v-if="owed.call?.name" class="sub" translate="no">{{ owed.call.name }}</div>
         <div v-if="owed.call" class="sub">{{ settings.p.mask ? maskPhone(owed.call.number) : owed.call.number }}</div>
         <div class="sub" role="status">You are in wrap-up and will not get calls until you finish.</div>
         <div class="ctx">
@@ -184,7 +194,7 @@ const onTouchEnd = (e: TouchEvent) => { if (touchY - e.changedTouches[0]!.client
         <div v-if="alerts === 'denied'" class="sub">Notifications are blocked for this site, so calls cannot alert you from other apps.</div></div>
       <div v-else-if="ringingIn" class="mid">
         <div class="av" aria-hidden="true">{{ initials }}</div>
-        <div class="nm">{{ call.name }}</div><div class="sub">{{ number }}</div>
+        <div class="nm" translate="no">{{ named ? call.name : number }}</div><div v-if="named" class="sub">{{ number }}</div>
         <div class="sub" role="status">{{ phone.ringing ? 'Incoming call' : phone.state === 'ready' ? 'Incoming call. Waiting for it to ring in this browser…' : 'Incoming call, but the browser phone is not connected.' }}</div>
         <div class="ctx">
           <button class="chipb" :disabled="!phone.ringing" @click="phone.hangup()"><Icon name="phone" style="transform: rotate(135deg)" />Decline</button>
@@ -194,7 +204,7 @@ const onTouchEnd = (e: TouchEvent) => { if (touchY - e.changedTouches[0]!.client
       <template v-else>
         <div class="mid">
           <div class="av" aria-hidden="true">{{ initials }}</div>
-          <div class="nm">{{ call.name }}</div><div class="sub">{{ number }}</div>
+          <div class="nm" translate="no">{{ named ? call.name : number }}</div><div v-if="named" class="sub">{{ number }}</div>
           <div class="tm">{{ clock(talk) }}</div>
           <div v-if="held" id="hd2">On hold</div>
           <button v-if="call.direction === 'outbound' && phone.state === 'ready' && !phone.busy && !talked" class="chipb" @click="dial"><Icon name="phone" />Call from this browser</button>
@@ -206,7 +216,7 @@ const onTouchEnd = (e: TouchEvent) => { if (touchY - e.changedTouches[0]!.client
             <button v-if="call.customer" class="chipb" @click="openChip('meter')"><Icon name="bolt" />{{ call.customer.meter }}</button>
             <button v-if="call.customer" class="chipb" @click="openChip('wallet')"><Icon name="wallet" />{{ call.customer.balance === null ? 'Bill account' : `NGN ${call.customer.balance.toLocaleString('en-US')}` }}</button>
             <button v-if="!call.customer" class="chipb w" @click="bindOpen = true"><Icon name="users" />Unknown caller: bind number</button>
-            <button v-if="!call.customer" class="chipb" @click="saveOpen = true"><Icon name="user" />Save contact</button>
+            <button class="chipb" @click="saveOpen = true"><Icon name="user" />{{ call.contactId ? 'Edit contact' : 'Save contact' }}</button>
             <button v-if="call.openTickets" class="chipb w" @click="openChip('ticket')"><Icon name="flag" />{{ call.openTickets === 1 ? 'Open ticket' : `${call.openTickets} open tickets` }}</button>
             <button v-if="call.outage" class="chipb" @click="openChip('outage')"><Icon name="alert" />{{ call.outage }}</button>
           </div>
@@ -266,9 +276,10 @@ const onTouchEnd = (e: TouchEvent) => { if (touchY - e.changedTouches[0]!.client
     <Modal :open="wrapOpen" title="After-call wrap-up" @close="wrapOpen = false">
       <label class="fl">Outcome<select v-model="outcome"><option>Resolved on the call</option><option>Escalated to wallet staff</option><option>Callback needed</option><option>Customer dropped</option><option>No answer</option></select></label>
       <label class="fl">Notes<textarea v-model="notes" rows="3" placeholder="What happened?" maxlength="2000"></textarea></label>
+      <label v-if="(call && !named) || (!call && owed?.call && !owed.call.name)" class="fl">Save this caller to contacts as (optional)<input v-model="saveAs" maxlength="80" placeholder="Their name" autocomplete="off" /></label>
       <template #footer><button @click="wrapOpen = false">Cancel</button><button class="y" @click="saveWrap">Save</button></template>
     </Modal>
-    <ContactModal :open="saveOpen" :phone="call?.number" :name="call && call.name !== call.number ? call.name : ''" @close="saveOpen = false" @saved="load" />
+    <ContactModal :open="saveOpen" :phone="call?.number" :name="named ? call?.name : ''" @close="saveOpen = false" @saved="load" />
     <BindNumberModal :open="bindOpen" :phone="call?.number" :call-id="call?.id" @close="bindOpen = false" />
   </section>
 </template>

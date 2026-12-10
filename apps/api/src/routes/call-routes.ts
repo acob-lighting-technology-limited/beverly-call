@@ -3,7 +3,7 @@ import { customerByNumber } from '../beverly/by-number.js'
 import { CALL_ALERT, outagesSchema, transferSchema, noteSchema, wrapUpSchema, languageSchema, dialSchema, phoneReportSchema, type PendingWrapUp, type WaitingCallers, type ActiveCall, type CallNote, type PlacedCall } from '@beverly-call/shared'
 import type { AppDeps } from '../app.js'
 import { requireCallTaker } from '../auth/guards.js'
-import { contactNames } from './contact-routes.js'
+import { callerLabel, callerNames } from '../beverly/caller-names.js'
 import { auditAs } from '../audit/audit-request.js'
 import { BeverlyError, phoneTail } from '../beverly/beverly-api.js'
 import { beverlyData } from '../beverly/beverly-data.js'
@@ -91,7 +91,9 @@ export const callRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): F
       `select id, caller_number from call_centre.calls where agent_crm_id = $1 and (disposition is null or disposition = 'escalated')
          and started_at > now() - interval '24 hours' order by started_at desc limit 1`, [me])
     const last = r.rows[0]
-    return { pending: true, call: last ? { id: last.id, number: last.caller_number } : null }
+    if (!last) return { pending: true, call: null }
+    const who = (await callerNames(env, pool, [last.caller_number])).get(phoneTail(last.caller_number))
+    return { pending: true, call: { id: last.id, number: last.caller_number, name: who?.name ?? null } }
   })
 
   /** Leave wrap-up without writing notes. */
@@ -143,8 +145,9 @@ export const callRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): F
     const s = await pool.query<{ value: unknown }>(`select value from call_centre.settings where key = 'outages'`)
     const outages = outagesSchema.safeParse(s.rows[0]?.value)
     const hit = outages.success && area ? outages.data.find((o) => area.toLowerCase().includes(o.area.toLowerCase())) : undefined
+    const who = (await callerNames(env, pool, [call.caller_number])).get(phoneTail(call.caller_number))
     return {
-      id: call.id, name: call.customer_name ?? (await contactNames(pool, [call.caller_number])).get(phoneTail(call.caller_number)) ?? call.caller_number, number: call.caller_number, startedAt: call.started_at.toISOString(),
+      id: call.id, name: (who?.contactId ? who.name : call.customer_name || who?.name) || call.caller_number, contactId: who?.contactId ?? null, number: call.caller_number, startedAt: call.started_at.toISOString(),
       language: languageSchema.catch('en').parse(call.language), customer, openTickets: Number(tickets.rows[0]?.n ?? 0),
       outage: hit ? `${hit.message} until ${hit.until}` : null, direction: call.direction ?? 'inbound', recorded: call.queue !== 'dequeue',
       // An outgoing record is opened with answered_at equal to started_at; a later time is the real pick-up.
@@ -240,7 +243,7 @@ export const callRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): F
     }
     await pool.query('update call_centre.calls set agent_crm_id = $2, transferred_from = $3 where id = $1', [call.id, body.data.toAgentId, me.id])
     await pool.query(`update call_centre.agent_presence set status = 'acw' where agent_crm_id = $1`, [me.id])
-    await notify(pool, send, { userId: body.data.toAgentId, category: 'sys', tone: 'ok', title: body.data.warm ? CALL_ALERT.warmTransfer : CALL_ALERT.transferred, body: call.caller_number, link: '/call', urgent: true })
+    await notify(pool, send, { userId: body.data.toAgentId, category: 'sys', tone: 'ok', title: body.data.warm ? CALL_ALERT.warmTransfer : CALL_ALERT.transferred, body: await callerLabel(env, pool, call.caller_number), link: '/call', urgent: true })
     await auditAs(pool, req, 'call.transfer', 'call', call.id, { to: body.data.toAgentId, warm: body.data.warm })
     return reply.code(204).send()
   })

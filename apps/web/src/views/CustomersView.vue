@@ -144,7 +144,7 @@ const noteOpen = ref(false); const note = ref('')
 async function sendSms(): Promise<void> {
   if (!sel.value || !sms.value.trim()) return
   try { const r = await api<{ result: string }>('/customers/sms', { method: 'POST', body: JSON.stringify({ phone: sel.value.phone, text: sms.value.trim(), customerRef: sel.value.id }) }); toast.show(r.result === 'sent' ? 'SMS sent' : 'SMS not sent: the carrier is not configured'); smsOpen.value = false; sms.value = '' }
-  catch { toast.show('SMS failed') }
+  catch (e) { toast.show(e instanceof Error ? e.message : 'SMS failed') }
 }
 async function saveNote(): Promise<void> {
   if (!sel.value || !note.value.trim()) return

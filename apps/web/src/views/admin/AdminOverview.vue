@@ -58,11 +58,11 @@ const caseRow = (c: SupportCase): DetailRow => ({ key: c.id, title: c.id + ' · 
 const detail = computed<Detail | null>(() => {
   switch (open.value) {
     case 'in': return { title: 'Calls today', empty: 'No recordings yet today.', to: '/rec', action: 'Open recordings',
-      rows: (recordings.data.value ?? []).slice(0, 12).map((r) => ({ key: r.id, title: r.caller, sub: shortDate(r.date), tag: clock(r.seconds), tone: 'vi' })) }
+      rows: (recordings.data.value ?? []).slice(0, 12).map((r) => ({ key: r.id, title: r.callerName || r.caller, sub: r.callerName ? `${r.caller} · ${shortDate(r.date)}` : shortDate(r.date), tag: clock(r.seconds), tone: 'vi' })) }
     case 'q': return { title: 'Callbacks queued', empty: 'No callbacks waiting.', to: '/cb', action: 'Open callbacks',
       rows: (callbacks.data.value ?? []).map((c) => ({ key: c.id, title: c.name, sub: c.time + ' · ' + c.language, tag: c.status, tone: c.status === 'Overdue' ? 'bad' : c.status === 'Due' ? 'ye' : 'vi' })) }
     case 'live': return { title: 'On a call', empty: 'No live calls.', to: '/wall', action: 'Open live wall',
-      rows: (w.value?.calls ?? []).map((c) => ({ key: c.id, title: c.agentName, sub: c.caller, tag: clock(c.seconds), tone: 'vi' })) }
+      rows: (w.value?.calls ?? []).map((c) => ({ key: c.id, title: c.callerName || c.caller, sub: c.callerName ? `${c.caller} · with ${c.agentName}` : `With ${c.agentName}`, tag: clock(c.seconds), tone: 'vi' })) }
     case 'wrap': return { title: 'Wrapping up', empty: 'Nobody is in wrap-up.', to: '/wall', action: 'Open live wall',
       rows: (presence.data.value ?? []).filter((p) => p.online && !p.admin && p.status === 'acw').map((p) => ({ key: p.agentId, title: p.name, sub: 'In wrap-up', tag: clock(p.sinceSeconds), tone: 'vi' })) }
     case 'cases': return { title: 'Open cases', empty: 'No open cases.', to: '/cases', action: 'Open escalations',

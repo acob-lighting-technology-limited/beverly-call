@@ -5,6 +5,7 @@ import { parseRating, type CallAction, type CallEvent } from '../telephony/carri
 import { createCarrier, webhookSecret } from '../telephony/index.js'
 import { toE164 } from '../telephony/provider.js'
 import { phoneTail } from '../beverly/beverly-api.js'
+import { callerLabel } from '../beverly/caller-names.js'
 import { LANGUAGE_DIGITS } from '../routing/ivr.js'
 import { pickAgent, pickCentral, type Candidate } from '../routing/pick-agent.js'
 import { agentsOnShift } from '../shifts/store.js'
@@ -53,7 +54,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
   async function noAgent(ev: CallEvent, call: CallRow, language: Lang): Promise<CallAction> {
     await addCallback(call, ev.callerNumber, language, 'No agent available')
     await pool.query(`update call_centre.calls set queue = 'general', disposition = 'no_agent', ended_at = coalesce(ended_at, now()) where id = $1`, [call.id])
-    await notify(pool, send, { category: 'cb', tone: 'ye', title: 'Callback created: no agent was free', body: ev.callerNumber, link: '/cb' })
+    await notify(pool, send, { category: 'cb', tone: 'ye', title: 'Callback created: no agent was free', body: await callerLabel(env, pool, ev.callerNumber), link: '/cb' })
     return wh.canHold ? { kind: 'voicemail', callbackUrl: url('voicemail=1'), language } : { kind: 'no_agent', language }
   }
 
@@ -86,7 +87,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     await addCallback(call, ev.callerNumber, call.language, mode === 'always' ? 'Call back requested' : 'No agent available')
     await pool.query(`update call_centre.calls set queue = 'general', disposition = 'no_agent', ended_at = coalesce(ended_at, now()) where id = $1`, [call.id])
     await pool.query(`insert into call_centre.call_notes (call_id, author_crm_id, author_name, body) values ($1, 'system', 'Phone network', $2)`, [call.id, TURNED_AWAY])
-    await notify(pool, send, { category: 'cb', tone: 'ye', title: 'Someone to call back', body: ev.callerNumber, link: '/cb' })
+    await notify(pool, send, { category: 'cb', tone: 'ye', title: 'Someone to call back', body: await callerLabel(env, pool, ev.callerNumber), link: '/cb' })
     return { kind: 'reject' }
   }
 
@@ -104,7 +105,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
       await saveRecording(ev, call.id)
       await pool.query(`update call_centre.calls set disposition = 'voicemail' where id = $1`, [call.id])
       await pool.query(`update call_centre.callbacks set reason = 'Left a voicemail' where call_id = $1`, [call.id])
-      await notify(pool, send, { category: 'cb', tone: 'ye', title: 'New voicemail', body: ev.callerNumber, link: '/log' })
+      await notify(pool, send, { category: 'cb', tone: 'ye', title: 'New voicemail', body: await callerLabel(env, pool, ev.callerNumber), link: '/log' })
     }
     return { kind: 'thanks', language: call.language as Lang }
   }
@@ -114,7 +115,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     if (call.agent_crm_id !== agentId || ev.talkSeconds) return NOTHING
     await pool.query(`update call_centre.agent_presence set status = 'available', idle_since = now() where agent_crm_id = $1 and status = 'busy'`, [agentId])
     await pool.query('update call_centre.calls set agent_crm_id = null, answered_at = null where id = $1', [call.id])
-    await notify(pool, send, { userId: agentId, category: 'sys', tone: 'ye', title: 'You missed a call', body: ev.callerNumber, link: '/log' })
+    await notify(pool, send, { userId: agentId, category: 'sys', tone: 'ye', title: 'You missed a call', body: await callerLabel(env, pool, ev.callerNumber), link: '/log' })
     return route(ev, { ...call, agent_crm_id: null }, 0, tried)
   }
 
@@ -158,7 +159,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
         && pickAgent(working.map((c) => (c.status === 'busy' || c.status === 'acw' ? { ...c, status: 'available' } : c)), language, Date.now())
       if (soon && !tried.length) {
         await pool.query(`update call_centre.calls set queue = 'waiting', language = $2 where id = $1`, [call.id, language])
-        await notify(pool, send, { category: 'sys', tone: 'ye', title: 'A caller is waiting', body: ev.callerNumber, link: '/call' })
+        await notify(pool, send, { category: 'sys', tone: 'ye', title: 'A caller is waiting', body: await callerLabel(env, pool, ev.callerNumber), link: '/call' })
         return { kind: 'queue', name: language, language, timeoutUrl: url('queued=timeout') }
       }
       return noAgent(ev, call, language)
@@ -167,7 +168,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     const claim = await pool.query(`update call_centre.agent_presence set status = 'busy' where agent_crm_id = $1 and status = any($2::text[])`, [agent.agentId, desk ? ['available', 'break', 'away'] : ['available']])
     if (!claim.rowCount) return route(ev, { ...call, agent_crm_id: null }, noKey, tried)
     await pool.query('update call_centre.calls set agent_crm_id = $2, answered_at = now() where id = $1', [call.id, agent.agentId])
-    await notify(pool, send, { userId: agent.agentId, category: 'sys', tone: 'ok', title: CALL_ALERT.incoming, body: ev.callerNumber, link: '/call', urgent: true })
+    await notify(pool, send, { userId: agent.agentId, category: 'sys', tone: 'ok', title: CALL_ALERT.incoming, body: await callerLabel(env, pool, ev.callerNumber), link: '/call', urgent: true })
     const missedUrl = wh.canHold ? url(`missed=${encodeURIComponent(agent.agentId)}&tried=${encodeURIComponent([...tried, agent.agentId].join(','))}`) : undefined
     return { kind: 'dial_agent', clientName: agent.clientName, callerId: env.AT_VIRTUAL_NUMBER, language, missedUrl,
       // Without this the caller hears nothing while the agent's phone rings, and takes it that someone is there.
@@ -286,7 +287,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
       const m = await pool.query(`update call_centre.calls set answered_at = null, disposition = 'missed' where id = $1 and disposition is null returning id`, [call.id])
       if (m.rowCount) {
         await addCallback(call, ev.callerNumber, call.language, 'Missed call')
-        await notify(pool, send, { userId: call.agent_crm_id, category: 'sys', tone: 'ye', title: 'You missed a call', body: ev.callerNumber, link: '/log' })
+        await notify(pool, send, { userId: call.agent_crm_id, category: 'sys', tone: 'ye', title: 'You missed a call', body: await callerLabel(env, pool, ev.callerNumber), link: '/log' })
       }
     } else if (!ev.fromClient && call.agent_crm_id) await pool.query(`update call_centre.agent_presence set status = 'acw', idle_since = now() where agent_crm_id = $1 and status = 'busy'`, [call.agent_crm_id])
     // A caller who ends a voicemail by hanging up is reported here, not to the voicemail address: it is still a message.
@@ -301,6 +302,12 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     if (!wh.authorised(req)) return reply.code(401).send({ error: 'Unauthorised' })
     const ev = wh.parseSms(req.body)
     if (!ev) return reply.code(400).send({ error: 'Invalid event' })
+    // "STOP" takes a saved contact off bulk messages. Before the database update there is nothing to mark.
+    if (/^\s*(stop|unsubscribe)\s*[.!]?\s*$/i.test(ev.text) && phoneTail(ev.from).length >= 7) {
+      await pool.query('update call_centre.contacts set sms_opt_out = true, updated_at = now() where phone_tail = $1', [phoneTail(ev.from)])
+        .catch((e: unknown) => { if (!['42P01', '42703'].includes((e as { code?: string }).code ?? '')) throw e })
+      return reply.code(204).send()
+    }
     const rating = parseRating(ev.text)
     if (rating === null) return reply.code(204).send()
     const tail = ev.from.replace(/\D/g, '').slice(-9)

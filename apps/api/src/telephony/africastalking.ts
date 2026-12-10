@@ -133,8 +133,11 @@ export function africasTalkingProvider(env: Env, f: FetchLike = fetch): Communic
         body: form({ username: c.user, to: toE164(to), message: text, ...(env.AT_VIRTUAL_NUMBER ? { from: env.AT_VIRTUAL_NUMBER } : {}) }),
       })
       if (!r.ok) throw new ProviderUnavailable(`SMS failed (${r.status})`)
-      const body = (await r.json()) as { SMSMessageData?: { Recipients?: { messageId?: string; status?: string }[] } }
+      const body = (await r.json()) as { SMSMessageData?: { Message?: string; Recipients?: { messageId?: string; status?: string }[] } }
       const rec = body.SMSMessageData?.Recipients?.[0]
+      // The request can succeed while the text is refused (InsufficientBalance, InvalidSenderId, UserInBlacklist).
+      if (rec?.status && rec.status !== 'Success') throw new ProviderUnavailable(`SMS not sent: ${rec.status}`)
+      if (!rec && body.SMSMessageData?.Recipients) throw new ProviderUnavailable(`SMS not sent: ${body.SMSMessageData.Message ?? 'refused'}`)
       return { ref: rec?.messageId ?? null, status: rec?.status ?? 'Sent' }
     },
     async makeCall(from, to) {

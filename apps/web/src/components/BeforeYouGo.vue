@@ -2,7 +2,7 @@
 /** Shown in the handover panel after choosing Break or Away: what is still waiting, one tap from each, then the note. */
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import type { CallbackFull, CallLogRow, PhoneBinding } from '@beverly-call/shared'
+import type { CallbackFull, CallLogPage, PhoneBinding } from '@beverly-call/shared'
 import Icon from '@/components/Icon.vue'
 import { api } from '@/lib/api'
 import { usePresence } from '@/stores/presence'
@@ -20,9 +20,9 @@ const bindings = ref<number | null>(null)
 
 onMounted(async () => {
   const get = async <T>(path: string): Promise<T[] | null> => { try { const r = await api<T[]>(path); return Array.isArray(r) ? r : null } catch { return null } }
-  const [cb, log, bd] = await Promise.all([get<CallbackFull>('/callbacks'), get<CallLogRow>('/calls/log?days=1'), get<PhoneBinding>('/bindings?status=pending')])
+  const [cb, log, bd] = await Promise.all([get<CallbackFull>('/callbacks'), api<CallLogPage>('/calls/log?days=1&limit=1').catch(() => null), get<PhoneBinding>('/bindings?status=pending')])
   callbacks.value = cb ? cb.filter((c) => c.status !== 'Later').length : null
-  missed.value = log ? log.filter((r) => r.direction === 'inbound' && ['No agent free', 'Left at the menu', 'Missed', 'Voicemail'].includes(r.outcome)).length : null
+  missed.value = log?.missed ?? null
   bindings.value = bd ? bd.length : null
 })
 

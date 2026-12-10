@@ -5,7 +5,7 @@ import { requireCallTaker, requireRole } from '../auth/guards.js'
 import { auditAs } from '../audit/audit-request.js'
 import { ProviderUnavailable, toE164 } from '../telephony/provider.js'
 import { phoneTail } from '../beverly/beverly-api.js'
-import { contactNames } from './contact-routes.js'
+import { callerNames } from '../beverly/caller-names.js'
 import { createCarrier } from '../telephony/index.js'
 import { TZ, hm, lagosDate } from '../time.js'
 
@@ -37,8 +37,8 @@ export const callbackRoutes = ({ env, pool, fetchImpl, provider }: AppDeps): Fas
       `select ${COLS} from call_centre.callbacks
        where status in ('pending','assigned') and ($2 or assigned_to_crm_id is null or assigned_to_crm_id = $1)
        order by scheduled_for asc limit 200`, [req.session!.user.id, req.session!.user.role !== 'agent'])
-    const saved = await contactNames(pool, r.rows.map((x) => x.phone_number))
-    return r.rows.map((x) => ({ ...toCallback(x), name: saved.get(phoneTail(x.phone_number)) ?? x.phone_number }))
+    const callers = await callerNames(env, pool, r.rows.map((x) => x.phone_number))
+    return r.rows.map((x) => ({ ...toCallback(x), name: callers.get(phoneTail(x.phone_number))?.name ?? x.phone_number }))
   })
 
   /** Month calendar data: callbacks on each day of the month. */
@@ -94,17 +94,17 @@ export const callbackRoutes = ({ env, pool, fetchImpl, provider }: AppDeps): Fas
       if (!waiting) return reply.code(404).send({ error: 'Callback not found' })
       const phone = toE164(waiting.phone_number)
       if (!/^\+234\d{7,10}$/.test(phone)) return reply.code(422).send({ error: 'Enter a Nigerian phone number.' })
-      const name = (await contactNames(pool, [phone])).get(phoneTail(phone)) ?? null
       const made = await pool.query<{ id: string }>(
-        `insert into call_centre.calls (at_session_id, direction, caller_number, queue, language, agent_crm_id, customer_ref, customer_name, started_at, answered_at)
-         select 'out-' || gen_random_uuid()::text, 'outbound', $2, 'outbound', $3, $1, $4, $5, now(), now()
+        `insert into call_centre.calls (at_session_id, direction, caller_number, queue, language, agent_crm_id, customer_ref, started_at, answered_at)
+         select 'out-' || gen_random_uuid()::text, 'outbound', $2, 'outbound', $3, $1, $4, now(), now()
          where not exists (select 1 from call_centre.calls where agent_crm_id = $1 and ended_at is null)
-         returning id`, [me.id, phone, waiting.language, waiting.customer_ref, name])
+         returning id`, [me.id, phone, waiting.language, waiting.customer_ref])
       const call = made.rows[0]
       if (!call) return reply.code(409).send({ error: 'You are already on a call. Wrap it up first.' })
       await pool.query(`update call_centre.callbacks set status='assigned', assigned_to_crm_id=$2, attempts=attempts+1 where callback_ref=$1`, [req.params.id, me.id])
       await pool.query(`update call_centre.agent_presence set status = 'busy' where agent_crm_id = $1`, [me.id])
       await auditAs(pool, req, 'callback.start', 'callback', req.params.id, { via: 'browser' })
+      const name = (await callerNames(env, pool, [phone])).get(phoneTail(phone))?.name
       return reply.code(201).send({ callId: call.id, phone, name: name ?? phone })
     }
     const cb = await pool.query<{ phone_number: string }>(

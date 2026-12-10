@@ -1,3 +1,5 @@
+import { callerNames } from '../beverly/caller-names.js'
+import { phoneTail } from '../beverly/beverly-api.js'
 import type { FastifyPluginAsync } from 'fastify'
 import { DEFAULT_ALERT_LIMITS, alertLimitsSchema, auditQuerySchema, type AuditPage, type DataCheck, metricKeySchema, metricPeriodSchema, reportRangeSchema, type LanguageCode, type Metric, type Recording, type Report, type ReportExtras, type WallSnapshot } from '@beverly-call/shared'
 import type { AppDeps } from '../app.js'
@@ -41,6 +43,7 @@ export const monitorRoutes = ({ env, pool, fetchImpl, storage }: AppDeps): Fasti
       pool.query<{ value: unknown }>(`select value from call_centre.settings where key = 'alert_limits'`),
     ])
     const limits = alertLimitsSchema.safeParse(limitsRow.rows[0]?.value).data ?? DEFAULT_ALERT_LIMITS
+    const callers = await callerNames(env, pool, calls.rows.map((r) => r.caller_number))
     const total = Number(today.rows[0]?.total ?? 0)
     const abandonedPct = total ? Math.round((Number(today.rows[0]?.abandoned ?? 0) / total) * 1000) / 10 : 0
     const serviceLevelPct = total ? Math.round((Number(today.rows[0]?.sl ?? 0) / total) * 100) : 100
@@ -57,7 +60,7 @@ export const monitorRoutes = ({ env, pool, fetchImpl, storage }: AppDeps): Fasti
     return {
       activeCalls: calls.rows.length, waitingCallbacks: Number(cb.rows[0]?.n ?? 0), openCases: Number(cases.rows[0]?.open ?? 0), overdueCases: overdue,
       longestWaitSeconds, abandonedPct, serviceLevelPct, hourly: hours, alerts,
-      calls: calls.rows.map((r) => ({ id: r.id, agentId: r.agent_crm_id ?? '', agentName: r.agent_crm_id ? names.get(r.agent_crm_id) ?? r.agent_crm_id : 'Unassigned', caller: r.caller_number, seconds: Number(r.secs) })),
+      calls: calls.rows.map((r) => ({ id: r.id, agentId: r.agent_crm_id ?? '', agentName: r.agent_crm_id ? names.get(r.agent_crm_id) ?? r.agent_crm_id : 'Unassigned', caller: r.caller_number, callerName: callers.get(phoneTail(r.caller_number))?.name ?? null, seconds: Number(r.secs) })),
     }
   })
 
@@ -68,7 +71,8 @@ export const monitorRoutes = ({ env, pool, fetchImpl, storage }: AppDeps): Fasti
        where r.deleted_at is null order by c.started_at desc limit 200`)
     await auditAs(pool, req, 'recording.list', 'recording', 'list')
     const names = await staffNames(env, req.session!.beverlyToken, fetchImpl, pool)
-    return r.rows.map((x) => ({ id: x.id, date: x.started_at.toISOString(), caller: x.caller_number, agentId: x.agent_crm_id ?? 'Unassigned', agentName: x.agent_crm_id ? names.get(x.agent_crm_id) ?? null : null, seconds: x.duration_seconds, expiresAt: x.expires_at ? x.expires_at.toISOString() : null, legalHold: x.legal_hold, saved: x.saved, voicemail: x.voicemail }))
+    const callers = await callerNames(env, pool, r.rows.map((x) => x.caller_number))
+    return r.rows.map((x) => ({ id: x.id, date: x.started_at.toISOString(), callerName: callers.get(phoneTail(x.caller_number))?.name ?? null, caller: x.caller_number, agentId: x.agent_crm_id ?? 'Unassigned', agentName: x.agent_crm_id ? names.get(x.agent_crm_id) ?? null : null, seconds: x.duration_seconds, expiresAt: x.expires_at ? x.expires_at.toISOString() : null, legalHold: x.legal_hold, saved: x.saved, voicemail: x.voicemail }))
   })
 
   /** Hold a recording for legal review (exempt from purge) or release the hold. */

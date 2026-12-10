@@ -24,7 +24,7 @@ const timer = window.setInterval(() => { if (recs.data.value?.some((r) => r.save
 onBeforeUnmount(() => clearInterval(timer))
 const playing = ref<{ rec: Recording; url: string } | null>(null)
 
-const rows = computed(() => (recs.data.value ?? []).filter((r) => !q.value || `${r.caller} ${r.agentName ?? ''} ${r.agentId}`.toLowerCase().includes(q.value.toLowerCase())))
+const rows = computed(() => (recs.data.value ?? []).filter((r) => !q.value || `${r.callerName ?? ''} ${r.caller} ${r.agentName ?? ''} ${r.agentId}`.toLowerCase().includes(q.value.toLowerCase())))
 const held = computed(() => (recs.data.value ?? []).filter((r) => r.legalHold).length)
 /** What the rows actually say: kept forever unless they carry an expiry date. */
 const retention = computed(() => {
@@ -62,17 +62,17 @@ async function hold(r: Recording): Promise<void> {
         <div v-if="rows.length" class="scroll" :class="tableMode === 'cards' ? 'dv-cards' : 'dv-table'"><table class="rt"><thead><tr><th>Date</th><th>Caller</th><th>Agent</th><th>Length</th><th>Expires</th><th class="act">Actions</th></tr></thead>
           <tbody>
             <tr v-for="r in rows" :key="r.id" :class="{ sel: r.id === playing?.rec.id }">
-              <td data-label="Date">{{ shortDate(r.date) }}</td><td data-label="Caller">{{ show(r.caller) }}</td><td data-label="Agent">{{ agentLabel(r) }}</td><td data-label="Length">{{ clock(r.seconds) }} <span v-if="r.voicemail" class="pill vi">Voicemail</span> <span v-if="r.saved === false" class="pill ye">Saving</span></td>
+              <td data-label="Date">{{ shortDate(r.date) }}</td><td data-label="Caller"><span translate="no">{{ r.callerName || show(r.caller) }}</span><small v-if="r.callerName" style="display: block; color: var(--mut)">{{ show(r.caller) }}</small></td><td data-label="Agent">{{ agentLabel(r) }}</td><td data-label="Length">{{ clock(r.seconds) }} <span v-if="r.voicemail" class="pill vi">Voicemail</span> <span v-if="r.saved === false" class="pill ye">Saving</span></td>
               <td data-label="Expires"><span v-if="r.legalHold" class="pill ye">Legal hold</span><template v-else-if="r.expiresAt">{{ shortDate(r.expiresAt) }}</template><template v-else>Kept forever</template></td>
               <td class="act"><div class="acs"><button :aria-label="`Play recording from ${show(r.caller)}`" title="Play" :disabled="r.saved === false" @click="play(r)"><Icon name="x-play" /></button>
                 <button :aria-label="r.legalHold ? 'Release legal hold' : 'Hold for legal review'" :title="r.legalHold ? 'Release hold' : 'Hold for review'" @click="hold(r)"><Icon name="lock" /></button></div></td></tr>
           </tbody></table></div>
-        <EmptyState v-else icon="mic" :title="q ? 'No recordings match' : 'No recordings yet'" :hint="q ? 'Try a different caller number or agent name.' : 'Calls are recorded automatically and appear here once they are saved.'" />
+        <EmptyState v-else icon="mic" :title="q ? 'No recordings match' : 'No recordings yet'" :hint="q ? 'Try a different caller name, number or agent.' : 'Calls are recorded automatically and appear here once they are saved.'" />
       </div>
       <div class="c s5 w2 stick">
         <div class="hd"><Icon name="play" /><b>Playback</b></div>
         <template v-if="playing">
-          <div class="row"><span>Caller</span><b style="font-weight: 400">{{ show(playing.rec.caller) }}</b></div>
+          <div class="row"><span>Caller</span><span><b style="font-weight: 400" translate="no">{{ playing.rec.callerName || show(playing.rec.caller) }}</b><small v-if="playing.rec.callerName" style="display: block; color: var(--mut)">{{ show(playing.rec.caller) }}</small></span></div>
           <div class="row"><span>Agent</span><span>{{ agentLabel(playing.rec) }}</span></div>
           <div class="row"><span>Recorded</span><span>{{ shortDate(playing.rec.date) }}</span></div>
           <div class="row"><span>Length</span><span>{{ clock(playing.rec.seconds) }}</span></div>

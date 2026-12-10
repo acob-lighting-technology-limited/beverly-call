@@ -8,7 +8,7 @@ import { caseEventSchema } from './desk.js'
 export const roleSchema = z.enum(['agent', 'supervisor', 'admin'])
 export type Role = z.infer<typeof roleSchema>
 
-export const screenIdSchema = z.enum(['log', 'contacts', 'call', 'cb', 'tix', 'cust', 'bind', 'wall', 'cases', 'rec', 'rep', 'admin'])
+export const screenIdSchema = z.enum(['log', 'contacts', 'call', 'cb', 'tix', 'cust', 'sms', 'bind', 'wall', 'cases', 'rec', 'rep', 'admin'])
 export type ScreenId = z.infer<typeof screenIdSchema>
 
 export const sessionUserSchema = z.object({ id: z.string().min(1), name: z.string().min(1), role: roleSchema, photoVersion: z.string().nullable().optional() })
@@ -64,7 +64,7 @@ export const wrapUpSchema = z.object({
 export const wallSchema = z.object({
   activeCalls: z.number().int(), waitingCallbacks: z.number().int(), overdueCases: z.number().int(), openCases: z.number().int(),
   longestWaitSeconds: z.number().int(), abandonedPct: z.number(), serviceLevelPct: z.number().int(),
-  calls: z.array(z.object({ id: z.string(), agentId: z.string(), agentName: z.string(), caller: z.string(), seconds: z.number().int() })),
+  calls: z.array(z.object({ id: z.string(), agentId: z.string(), agentName: z.string(), caller: z.string(), callerName: z.string().nullish(), seconds: z.number().int() })),
   hourly: z.array(z.number().int()),
   alerts: z.array(z.string()),
 })
@@ -75,6 +75,8 @@ export const recordingSchema = z.object({
   expiresAt: z.string().nullable(), legalHold: z.boolean(),
   /** The agent's display name from Beverly's staff directory, when known. */
   agentName: z.string().nullish(),
+  /** Who the number belongs to, when known. */
+  callerName: z.string().nullish(),
   /** False while the file is still being copied from the carrier. */
   saved: z.boolean().default(true),
   voicemail: z.boolean().default(false),

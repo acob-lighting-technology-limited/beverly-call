@@ -169,7 +169,7 @@ const show = (p: string) => (settings.p.mask ? maskPhone(p) : p)
       <div v-if="wall.data.value.calls.length" class="c s12 w2">
         <div class="hd"><Icon name="phone" /><b>Calls in progress</b><span style="margin-left: auto"><ViewToggle :model-value="callsMode" @update:model-value="setCallsMode" /></span></div>
         <div class="scroll" :class="callsMode === 'cards' ? 'dv-cards' : 'dv-table'"><table class="rt"><thead><tr><th>Agent</th><th>Caller</th><th>Duration</th></tr></thead>
-          <tbody><tr v-for="c in wall.data.value.calls" :key="c.id"><td data-label="Agent">{{ c.agentName }}</td><td data-label="Caller">{{ show(c.caller) }}</td><td data-label="Duration">{{ timer(c.seconds + age) }}</td></tr></tbody></table></div>
+          <tbody><tr v-for="c in wall.data.value.calls" :key="c.id"><td data-label="Agent">{{ c.agentName }}</td><td data-label="Caller"><span translate="no">{{ c.callerName || show(c.caller) }}</span><small v-if="c.callerName" style="display: block; color: var(--mut)">{{ show(c.caller) }}</small></td><td data-label="Duration">{{ timer(c.seconds + age) }}</td></tr></tbody></table></div>
       </div>
     </div>
   </section>

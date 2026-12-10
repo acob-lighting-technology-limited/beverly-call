@@ -16,6 +16,7 @@ export const router = createRouter({
     screen('call', () => import('../views/CallView.vue')),
     screen('log', () => import('../views/CallLogView.vue')),
     screen('contacts', () => import('../views/ContactsView.vue')),
+    screen('sms', () => import('../views/SmsView.vue')),
     screen('cb', () => import('../views/CallbacksView.vue')),
     screen('tix', () => import('../views/TicketsView.vue')),
     screen('cases', () => import('../views/CasesView.vue')),

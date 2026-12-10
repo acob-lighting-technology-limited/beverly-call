@@ -129,9 +129,9 @@ export const customerRoutes = ({ env, pool, fetchImpl, provider }: AppDeps): Fas
   app.post('/customers/sms', { preHandler: staff, config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req, reply) => {
     const body = customerSmsSchema.safeParse(req.body)
     if (!body.success) return reply.code(400).send({ error: 'Invalid message' })
-    const result = await sendLoggedSms(pool, carrier, body.data.phone, body.data.text, 'agent', req.session!.user.id)
-    await auditAs(pool, req, 'customer.sms', 'customer', body.data.customerRef ?? 'unknown', { result })
-    return reply.code(result === 'failed' ? 502 : 200).send({ result })
+    const { result, reason } = await sendLoggedSms(pool, carrier, body.data.phone, body.data.text, 'agent', req.session!.user.id)
+    await auditAs(pool, req, 'customer.sms', 'customer', body.data.customerRef ?? 'unknown', reason ? { result, reason } : { result })
+    return reply.code(result === 'failed' ? 502 : 200).send({ result, error: reason })
   })
 
   /**
