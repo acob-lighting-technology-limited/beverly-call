@@ -1,0 +1,42 @@
+{
+  "name": "beverly-call-desktop",
+  "productName": "Beverly Call",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Beverly Call for agents: brings incoming calls to the front of the screen.",
+  "author": "ACOB Lighting Technology Limited",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "smoke": "node smoke.js",
+    "dist": "electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "com.acoblighting.beverlycall",
+    "productName": "Beverly Call",
+    "files": [
+      "main.js",
+      "preload.js",
+      "origins.js",
+      "offline.html",
+      "build/icon.png"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "icon": "build/icon.png",
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Beverly-Call-Setup.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  }
+}

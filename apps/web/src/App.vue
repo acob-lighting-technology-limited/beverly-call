@@ -20,6 +20,7 @@ import { useSoftphone } from '@/stores/softphone'
 import { autoFloat, canFloat, clearRinging, closeFloat, keepOnTop, openFloat, refreshFloat, showRinging } from '@/lib/call-alerts'
 import { startRingtone, stopRingtone, unlockAudio } from '@/lib/ringtone'
 import IncomingCallScreen from '@/components/IncomingCallScreen.vue'
+import { alertDevice, keepAwake } from '@/lib/ring-device'
 import OutgoingCallScreen from '@/components/OutgoingCallScreen.vue'
 import { useToast } from '@/stores/toast'
 import { useUi } from '@/stores/ui'
@@ -69,12 +70,15 @@ watch(() => (session.takesCalls ? session.user!.id : null), async (id) => {
 }, { immediate: true })
 
 watch(() => softphone.ringing, (from) => {
+  alertDevice(from)
   if (!from) { stopRingtone(); void clearRinging(); return }
   window.focus() // honoured by some desktop browsers and installed apps; the call window and notification cover the rest
   if (settings.p.sounds) startRingtone(settings.p.ringtone)
   void showRinging(from, settings.p.sounds && settings.p.ringtone === 'device')
 })
 document.addEventListener('pointerdown', unlockAudio, { once: true })
+/* A phone that goes to sleep stops ringing, so its screen is kept on while the browser phone is ready. */
+watch(() => session.takesCalls && softphone.state === 'ready', keepAwake, { immediate: true })
 watch(() => [softphone.state, softphone.ringing, softphone.dialling, softphone.connected, softphone.outgoing?.stage], refreshFloat)
 /* In a call: float by itself when the agent switches away, and warn before closing, which would cut the call. */
 watch(() => softphone.busy, (busy) => autoFloat(softphone, busy))
