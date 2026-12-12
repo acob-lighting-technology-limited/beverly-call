@@ -90,3 +90,16 @@ describe('origin protection still applies', () => {
     expect(ORIGIN).not.toBe('https://evil.example')
   })
 })
+
+describe('an admin held in wrap-up in a browser that forgot "Take calls"', () => {
+  it('is refused until they switch it on, and then can leave wrap-up', async () => {
+    const adm = await h.as('admin1@x.test')
+    await h.send('PUT', '/api/presence', adm, { status: 'available', languages: ['en'], takeCalls: true })
+    await h.pool.query(`update call_centre.agent_presence set status = 'acw'`)
+    await h.send('PUT', '/api/presence', adm, { status: 'available', languages: ['en'], takeCalls: false })   // a new address: the switch reads off
+    expect((await h.send('POST', '/api/calls/wrap-up/skip', adm)).status).toBe(403)
+    await h.send('PUT', '/api/presence', adm, { status: 'available', languages: ['en'], takeCalls: true })
+    expect((await h.send('POST', '/api/calls/wrap-up/skip', adm)).status).toBe(204)
+    expect((await h.pool.query<{ status: string }>('select status from call_centre.agent_presence')).rows[0]!.status).toBe('available')
+  })
+})

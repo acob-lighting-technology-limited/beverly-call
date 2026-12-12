@@ -39,6 +39,8 @@ async function pick(id: SelfPresenceStatus): Promise<void> {
 }
 const isAdmin = computed(() => session.user?.role === 'admin')
 const hint = computed(() => {
+  // An admin who is not taking calls has no Calls screen to finish on, and this browser may have forgotten the switch.
+  if (presence.locked && !session.takesCalls) return 'Still held after a call. Switch on Take calls, then open Calls to finish.'
   if (presence.locked) return presence.status === 'busy' ? 'You are on a call. Your status unlocks after wrap-up.' : 'In wrap-up. Open Calls to finish and take the next call.'
   const t = hms(presence.elapsedSeconds)
   if (presence.choice === 'break') return `On break for ${t}. You will not receive calls.`
@@ -56,7 +58,7 @@ const hint = computed(() => {
         <span class="stp-label">{{ o.label }}</span>
       </button>
     </div>
-    <label v-if="isAdmin" class="sw"><span>Take calls</span><input type="checkbox" :checked="session.adminTakesCalls" :disabled="presence.locked" @change="session.setTakeCalls(($event.target as HTMLInputElement).checked)" /></label>
+    <label v-if="isAdmin" class="sw"><span>Take calls</span><input type="checkbox" :checked="session.adminTakesCalls" :disabled="presence.locked && session.adminTakesCalls" @change="session.setTakeCalls(($event.target as HTMLInputElement).checked)" /></label>
     <label v-if="session.takesCalls && canFloat()" class="sw"><span>Call window on top</span><input type="checkbox" :checked="onTop" @change="setOnTop(($event.target as HTMLInputElement).checked)" /></label>
     <p class="stp-hint" role="status" aria-live="polite">{{ hint }}</p>
   </div>
