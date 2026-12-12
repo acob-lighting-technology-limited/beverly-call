@@ -1,5 +1,5 @@
 /** The only addresses this app will load or trust. Anything else opens in the normal browser. */
-const APP_URL = 'https://beverly-call.vercel.app'
+const APP_URL = 'https://call.acoblighting.com'
 const TRUSTED = ['https://beverly-call.vercel.app', 'https://call.acoblighting.com']
 
 function trusted(url, extra) {

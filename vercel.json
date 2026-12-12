@@ -2,6 +2,9 @@
   "buildCommand": "pnpm build",
   "outputDirectory": "apps/web/dist",
   "installCommand": "pnpm install --frozen-lockfile",
+  "redirects": [
+    { "source": "/((?!api/).*)", "has": [{ "type": "host", "value": "beverly-call.vercel.app" }], "destination": "https://call.acoblighting.com/$1", "permanent": false }
+  ],
   "rewrites": [
     {
       "source": "/api/:path*",
