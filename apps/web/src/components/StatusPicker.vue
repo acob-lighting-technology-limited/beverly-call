@@ -42,6 +42,7 @@ const hint = computed(() => {
   // An admin who is not taking calls has no Calls screen to finish on, and this browser may have forgotten the switch.
   if (presence.locked && !session.takesCalls) return 'Still held after a call. Switch on Take calls, then open Calls to finish.'
   if (presence.locked) return presence.status === 'busy' ? 'You are on a call. Your status unlocks after wrap-up.' : 'In wrap-up. Open Calls to finish and take the next call.'
+  if (presence.elsewhere && session.takesCalls) return 'Your calls are on another device. Pick a status here to move them to this one.'
   const t = hms(presence.elapsedSeconds)
   if (presence.choice === 'break') return `On break for ${t}. You will not receive calls.`
   if (presence.choice === 'away') return presence.reason === 'idle' ? `Set to Away after being idle, ${t} ago. Pick Available when you are back.` : `Away for ${t}. You will not receive calls.`

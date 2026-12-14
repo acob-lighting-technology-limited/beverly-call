@@ -13,6 +13,9 @@ export const ADMIN_SKILL = 'role:admin'
 /** Marks a supervisor's presence row (they still take calls, so they keep 'vending'). Lets the case desk tell leads from agents when Beverly's staff directory is not readable. */
 export const SUPERVISOR_SKILL = 'role:supervisor'
 
+/** A device that has not been heard from for this long has lost the phone, and the next one to check in gets it. */
+const DEVICE_TTL_MS = 90_000
+
 /** Carrier client name for the agent's browser softphone. Letters and digits only: the carrier addresses it as <username>.<clientName>. */
 export const clientNameFor = (agentId: string): string => `cc${agentId.replace(/[^A-Za-z0-9]/g, '').slice(0, 32)}`
 
@@ -50,8 +53,23 @@ export const presenceRoutes = ({ pool }: AppDeps): FastifyPluginAsync => async (
     const me = req.session!.user
     // Every role is written explicitly, so a person whose Beverly role changed does not keep a stale marker.
     const adminSkills = me.role === 'admin' ? (body.data.takeCalls ? ['vending', ADMIN_SKILL] : [ADMIN_SKILL]) : me.role === 'supervisor' ? ['vending', SUPERVISOR_SKILL] : ['vending']
+    /*
+     * One phone per person. Every device signs in to the carrier under the same name, so two at once push each other off
+     * and neither rings. The row remembers which device holds it, as 'dev:<id>:<last heard, ms>'. Another device is told
+     * so and changes nothing, unless it claims the phone, which it cannot do in the middle of a call.
+     */
+    const { device, claim } = body.data
+    if (device) {
+      const held = await pool.query<{ status: PresenceStatus; languages: LanguageCode[]; skills: string[] }>('select status, languages, skills from call_centre.agent_presence where agent_crm_id = $1', [me.id])
+      const row = held.rows[0]
+      const [, owner, at] = row?.skills.find((s) => s.startsWith('dev:'))?.split(':') ?? []
+      if (row && owner && owner !== device && Date.now() - Number(at) < DEVICE_TTL_MS && (!claim || row.status === 'busy')) {
+        return reply.header('x-phone-here', '0').header('x-presence-status', row.status).header('x-presence-languages', row.languages.join(',')).code(204).send()
+      }
+      reply.header('x-phone-here', '1')
+    }
     // A browser whose phone is not signed in cannot ring, so routing must pass it over.
-    const skills = body.data.phoneReady === false ? [...adminSkills, NO_PHONE] : adminSkills
+    const skills = [...adminSkills, ...(body.data.phoneReady === false ? [NO_PHONE] : []), ...(device ? [`dev:${device}:${Date.now()}`] : [])]
     const assigned = (await assignments())[me.id]
     const languages = assigned ?? body.data.languages
     const r = await pool.query<{ status: PresenceStatus }>(

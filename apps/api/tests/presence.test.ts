@@ -103,3 +103,17 @@ describe('an admin held in wrap-up in a browser that forgot "Take calls"', () =>
     expect((await h.pool.query<{ status: string }>('select status from call_centre.agent_presence')).rows[0]!.status).toBe('available')
   })
 })
+
+describe('one phone per person', () => {
+  it('a second device leaves the phone alone until it claims it, and cannot take it mid-call', async () => {
+    const cookie = await h.as('a1@x.test')
+    const beat = (device: string, claim?: boolean) => h.send('PUT', '/api/presence', cookie, { status: 'available', languages: ['en'], device, claim })
+    const here = async (device: string, claim?: boolean) => { await beat(device, claim); const r = await h.pool.query<{ skills: string[] }>('select skills from call_centre.agent_presence'); return r.rows[0]!.skills.some((s) => s.startsWith(`dev:${device}:`)) ? '1' : '0' }
+    expect(await here('desktopapp01', true)).toBe('1')
+    expect(await here('chrometab001')).toBe('0')
+    expect(await here('chrometab001', true)).toBe('1')
+    expect(await here('desktopapp01')).toBe('0')
+    await h.pool.query(`update call_centre.agent_presence set status = 'busy'`)
+    expect(await here('desktopapp01', true)).toBe('0')
+  })
+})

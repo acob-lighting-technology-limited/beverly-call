@@ -13,6 +13,7 @@ import { api } from '@/lib/api'
 import { clock, shortDate } from '@/lib/format'
 import { maskPhone } from '@/lib/mask'
 import { playDtmf } from '@/lib/tones'
+import { useSession } from '@/stores/session'
 import { useSettings } from '@/stores/settings'
 import { useToast } from '@/stores/toast'
 import { useUi } from '@/stores/ui'
@@ -25,6 +26,7 @@ const settings = useSettings()
 const toast = useToast()
 const ui = useUi()
 const presence = usePresence()
+const session = useSession()
 const phone = useSoftphone()
 
 const call = ref<ActiveCall | null>(null)
@@ -175,6 +177,10 @@ const onTouchEnd = (e: TouchEvent) => { if (touchY - e.changedTouches[0]!.client
     <div class="cf" @touchstart.passive="onTouchStart" @touchend="onTouchEnd">
       <div class="ct"><span v-if="call && phone.connected && !waiting && call.recorded !== false" class="rec" role="status">REC</span><span v-else-if="call && phone.connected && !waiting" class="rec rec-off" role="status" title="Calls taken from the hold queue are not recorded.">Not recorded</span><span v-else-if="call?.direction === 'outbound' && !talked" class="rec rec-off" title="Not recorded unless you call from this browser.">Outgoing</span></div>
       <div v-if="loading" class="mid"><div class="sub">Checking for your active call…</div></div>
+      <div v-else-if="presence.elsewhere && session.takesCalls && !phone.busy" class="mid" role="status">
+        <div class="sub">Your calls are on another device, so this one will not ring.</div>
+        <button class="chipb" @click="presence.useThisDevice()"><Icon name="phone" />Use this device</button>
+      </div>
       <div v-else-if="!call && owed?.pending" class="mid">
         <div class="nm">Finish your last call</div>
         <div v-if="owed.call?.name" class="sub" translate="no">{{ owed.call.name }}</div>
@@ -195,7 +201,7 @@ const onTouchEnd = (e: TouchEvent) => { if (touchY - e.changedTouches[0]!.client
       <div v-else-if="ringingIn" class="mid">
         <div class="av" aria-hidden="true">{{ initials }}</div>
         <div class="nm" translate="no">{{ named ? call.name : number }}</div><div v-if="named" class="sub">{{ number }}</div>
-        <div class="sub" role="status">{{ phone.ringing ? 'Incoming call' : phone.state === 'ready' ? 'Incoming call. Waiting for it to ring in this browser…' : 'Incoming call, but the browser phone is not connected.' }}</div>
+        <div class="sub" role="status">Incoming call</div>
         <div class="ctx">
           <button class="chipb" :disabled="!phone.ringing" @click="phone.hangup()"><Icon name="phone" style="transform: rotate(135deg)" />Decline</button>
           <button class="chipb" :disabled="!phone.ringing || phone.answering" @click="phone.answer()"><Icon name="phone" />{{ phone.answering ? 'Connecting…' : 'Answer' }}</button>

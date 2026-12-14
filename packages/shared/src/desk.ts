@@ -22,6 +22,10 @@ export const setPresenceSchema = z.object({
   takeCalls: z.boolean().optional(),
   /** Whether this browser's phone is signed in to the carrier and can ring. */
   phoneReady: z.boolean().optional(),
+  /** This tab or app window. Only one of a person's devices holds the phone at a time. */
+  device: z.string().regex(/^[A-Za-z0-9-]{8,40}$/).optional(),
+  /** Take the phone over to this device: sent when the app is opened and on "Use this device". */
+  claim: z.boolean().optional(),
 })
 /** An admin sets an agent's call languages; null hands the choice back to the agent. */
 export const assignLanguagesSchema = z.object({ languages: z.array(languageSchema).min(1).max(5).nullable() })

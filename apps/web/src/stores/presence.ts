@@ -36,6 +36,21 @@ export const usePresence = defineStore('presence', () => {
   /** Busy or wrap-up: the server holds the status and I cannot change it until the call is wrapped up. */
   const locked = computed(() => status.value === 'busy' || status.value === 'acw')
   const unavailable = computed(() => choice.value !== 'available')
+  /** The phone is in use on another of my devices, so this one stays off it. */
+  const elsewhere = ref(false)
+  /** The next heartbeat takes the phone to this device: on opening the app, choosing a status, or asking for it. */
+  let claim = true
+  const device = ((): string => {
+    const fresh = (): string => Math.random().toString(36).slice(2, 12) + Date.now().toString(36)
+    try {
+      const saved = sessionStorage.getItem('bc.device')
+      if (saved) return saved
+      const id = fresh()
+      sessionStorage.setItem('bc.device', id)
+      return id
+    } catch { return fresh() }
+  })()
+  async function useThisDevice(): Promise<void> { claim = true; await beat() }
 
   const langKey = (): string => `bc.languages.${useSession().user?.id ?? 'anon'}`
   /** The languages I picked on this browser. The server row is removed at sign-out, so the choice is kept here too. */
@@ -60,9 +75,10 @@ export const usePresence = defineStore('presence', () => {
     try {
       const r = await fetch('/api/presence', {
         method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ status: choice.value, languages: savedLanguages() ?? languages.value, takeCalls: s.adminTakesCalls, phoneReady: s.takesCalls ? useSoftphone().state === 'ready' : undefined }),
+        body: JSON.stringify({ status: choice.value, languages: savedLanguages() ?? languages.value, takeCalls: s.adminTakesCalls, phoneReady: s.takesCalls ? useSoftphone().state === 'ready' : undefined, device, claim }),
       })
       if (r.status === 401) { location.assign('/login'); return }
+      if (r.ok) { claim = false; elsewhere.value = r.headers.get('x-phone-here') === '0' }
       const applied = r.headers.get('x-presence-status') as PresenceStatus | null
       if (r.ok && applied) status.value = applied
       const speaking = r.headers.get('x-presence-languages')
@@ -96,16 +112,17 @@ export const usePresence = defineStore('presence', () => {
     // Hidden with a live phone means I am working elsewhere, which this page cannot see: not idle.
     if (document.hidden && reachable()) { lastActive = Date.now(); return }
     const minutes = useSettings().p.autoAwayMin
-    if (!minutes || choice.value !== 'available' || locked.value) return
+    if (!minutes || choice.value !== 'available' || locked.value || elsewhere.value) return
     if (Date.now() - lastActive >= minutes * 60_000) void set('away', 'idle')
   }
 
   async function start(): Promise<void> {
     stop()
     await restore()
+    claim = true
     await beat()
     lastActive = Date.now()
-    beatTimer = window.setInterval(() => { if (!document.hidden || reachable()) void beat() }, HEARTBEAT_MS)
+    beatTimer = window.setInterval(() => { if (!document.hidden || reachable() || elsewhere.value) void beat() }, HEARTBEAT_MS)
     idleTimer = window.setInterval(checkIdle, IDLE_CHECK_MS)
     tick = window.setInterval(() => { now.value = Date.now() }, 1000)
     for (const ev of ['pointerdown', 'keydown', 'touchstart', 'wheel']) document.addEventListener(ev, noteActivity, { passive: true, capture: true })
@@ -124,9 +141,10 @@ export const usePresence = defineStore('presence', () => {
     reason.value = why
     lastActive = Date.now()
     remember()
+    if (!why) claim = true   // choosing a status by hand means "I am working here"
     await beat()
     remember()
   }
 
-  return { choice, status, languages, assigned, since, reason, elapsedSeconds, locked, unavailable, start, stop, set, setLanguages, beat }
+  return { choice, status, languages, assigned, since, reason, elapsedSeconds, locked, unavailable, elsewhere, useThisDevice, start, stop, set, setLanguages, beat }
 })

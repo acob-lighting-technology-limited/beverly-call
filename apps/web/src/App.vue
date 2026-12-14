@@ -66,9 +66,15 @@ watch(() => (session.takesCalls ? session.user!.id : null), async (id) => {
   softphone.stop()
   if (!id) { if (session.user?.role === 'admin') void presence.beat(); return }   // tell the server at once when an admin switches off
   await presence.beat()      // the server must know an admin is taking calls before it hands out a phone token
-  softphone.start()
+  if (!presence.elsewhere) softphone.start()
 }, { immediate: true })
 
+/* Only one of my devices holds the phone: let go when another takes it, and pick it up when it comes back here. */
+watch(() => [presence.elsewhere, softphone.busy] as const, ([away, busy]) => {
+  if (!session.takesCalls) return
+  if (!away) softphone.start()
+  else if (!busy) softphone.stop()   // a call already on this device is left to finish
+})
 watch(() => softphone.ringing, (from) => {
   alertDevice(from)
   if (!from) { stopRingtone(); void clearRinging(); return }
