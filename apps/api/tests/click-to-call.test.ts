@@ -130,3 +130,19 @@ describe('a call nobody wrapped up', () => {
     expect((await rows())[0]).toMatchObject({ ended: false })
   })
 })
+
+describe('an agent left busy by a call event that never came', () => {
+  it('is freed by the sweep, but not while a call is open or has only just ended', async () => {
+    const q = (s: string, p: unknown[] = []) => h.pool.query(s, p)
+    await q(`update call_centre.agent_presence set status = 'busy'`)
+    await q(`insert into call_centre.calls (at_session_id, direction, caller_number, queue, agent_crm_id, started_at) values ('S-OPEN','inbound','0803','general',$1, now() - interval '1 hour')`, [A1])
+    await notifySweep(h.pool, null)
+    expect(await presenceOf(A1)).toBe('busy')                      // a call is still open: they may be talking
+    await q(`update call_centre.calls set ended_at = now() - interval '2 minutes'`)
+    await notifySweep(h.pool, null)
+    expect(await presenceOf(A1)).toBe('busy')                      // only just ended
+    await q(`update call_centre.calls set started_at = now() - interval '2 hours', ended_at = now() - interval '1 hour'`)
+    await notifySweep(h.pool, null)
+    expect(await presenceOf(A1)).toBe('available')
+  })
+})

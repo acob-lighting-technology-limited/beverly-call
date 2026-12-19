@@ -15,12 +15,25 @@ export async function closeStaleOutboundCalls(pool: Pool): Promise<number> {
 }
 
 /**
+ * Someone shown as on a call with no call open for them, and none begun or ended in the last 10 minutes, was left that way by a
+ * call event that never arrived. The server holds that status against everything the browser says, so nothing else would free them.
+ */
+export async function freeStuckBusyAgents(pool: Pool): Promise<number> {
+  const r = await pool.query(
+    `update call_centre.agent_presence p set status = 'available', idle_since = now()
+     where p.status = 'busy' and not exists (
+       select 1 from call_centre.calls c where c.agent_crm_id = p.agent_crm_id and (c.ended_at is null or c.ended_at > now() - interval '10 minutes' or c.started_at > now() - interval '10 minutes'))`)
+  return r.rowCount ?? 0
+}
+
+/**
  * Creates alerts for newly overdue cases, callbacks due soon and recordings waiting too long to ingest, and closes abandoned click-to-call calls.
  * Idempotent: dedupe keys mean each event alerts once, so the job can run every minute.
  */
 export async function notifySweep(pool: Pool, send: PushSender | null): Promise<number> {
   let created = 0
   await closeStaleOutboundCalls(pool)
+  await freeStuckBusyAgents(pool)
   const over = await pool.query<{ ticket_ref: string; category: string; agent_crm_id: string | null }>(
     `select ticket_ref, category, agent_crm_id from call_centre.tickets
      where status in ('OPEN','INVESTIGATING') and sla_due_at < now()`)

@@ -50,9 +50,9 @@ test('a supervisor can switch the agents list between cards and table', async ({
   await signIn(page, 'sup@x.test')
   await page.goto('/wall')
   await expect(page.getByRole('listitem', { name: /Chidi Okafor/ })).toBeVisible()
-  await page.getByRole('button', { name: 'Table view' }).click()
+  await page.getByRole('button', { name: 'Table view' }).first().click()
   await expect(page.getByRole('row', { name: /Chidi Okafor/ })).toBeVisible()
-  await page.getByRole('button', { name: 'Card view' }).click()
+  await page.getByRole('button', { name: 'Card view' }).first().click()
   await expect(page.getByRole('listitem', { name: /Chidi Okafor/ })).toBeVisible()
 })
 
@@ -91,7 +91,7 @@ test('wallet details come from Beverly’s data: balance, held and available', a
 test('the language choice is Beverly’s four, with native names, and no Pidgin interface', async ({ page }) => {
   await signIn(page, 'agent@x.test')
   await page.getByRole('button', { name: 'Account menu' }).click()
-  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
   const options = await page.getByLabel('Language').locator('option').allTextContents()
   expect(options).toEqual(['English', 'Yorùbá (Yoruba)', 'Hausa', 'Igbo'])
 })

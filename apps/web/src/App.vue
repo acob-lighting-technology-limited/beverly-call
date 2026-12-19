@@ -175,7 +175,7 @@ async function signOut(): Promise<void> {
 const toggleMenu = () => ui.toggle('menu')
 /*
  * A page cannot bring itself in front of other programs. The one window that stays on top is the small call window, and a
- * browser only opens it from a click, so it is opened on the first click after sign-in and then shows each ringing call.
+ * browser only opens it from a click, so it is opened once that click has finished (opening it on the press steals the click from the button under the pointer), on the first click after sign-in and then shows each ringing call.
  */
 let floated = false
 function keepCallWindow(): void {
@@ -183,7 +183,7 @@ function keepCallWindow(): void {
   floated = true
   void openFloat(softphone).catch(() => { floated = false })
 }
-document.addEventListener('pointerdown', keepCallWindow, true)
+document.addEventListener('click', keepCallWindow, true)
 watch(() => session.takesCalls, (on) => { if (!on) { floated = false; closeFloat() } })
 </script>
 
