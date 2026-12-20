@@ -44,7 +44,7 @@ export type CallAction = {
   chimeUrl?: string
 } & (
   | { kind: 'language_menu'; callbackUrl: string; fallbackUrl?: string }
-  | { kind: 'dial_agent'; clientName: string; callerId?: string; language?: LanguageCode; missedUrl?: string; ringbackUrl?: string }
+  | { kind: 'dial_agent'; clientName: string; /** Ring all of these at once; the first to answer takes the call. */ clientNames?: string[]; callerId?: string; language?: LanguageCode; missedUrl?: string; ringbackUrl?: string }
   | { kind: 'queue'; name: string; language?: LanguageCode; timeoutUrl: string }
   | { kind: 'dequeue'; number: string; name: string }
   | { kind: 'voicemail'; callbackUrl: string; language?: LanguageCode }

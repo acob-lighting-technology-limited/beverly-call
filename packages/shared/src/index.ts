@@ -146,9 +146,21 @@ export const DEFAULT_ALERT_LIMITS: AlertLimits = { longestWaitSeconds: 60, aband
 
 /** When incoming calls are turned away unanswered and called back, so the menu and the wait are never paid for. */
 /** `central` is the central desk: people who are rung first whatever their status, and whatever language the caller chose. */
-export const callBackSchema = z.object({ mode: z.enum(['off', 'no_agent', 'always']), central: z.array(z.string().min(1).max(64)).max(20).default([]) })
+/** Who a call rings: one agent at a time, or everyone at once with the first to answer taking it. */
+export const ringSchema = z.object({
+  mode: z.enum(['one', 'all']),
+  onBreak: z.boolean(),
+  onAway: z.boolean(),
+  language: z.enum(['required', 'preferred', 'ignore']),
+  /** Empty means everyone who takes calls. */
+  members: z.array(z.string().min(1).max(64)).max(100),
+})
+export type RingSettings = z.infer<typeof ringSchema>
+export const DEFAULT_RING: RingSettings = { mode: 'one', onBreak: true, onAway: true, language: 'preferred', members: [] }
+export const callBackSchema = z.object({ mode: z.enum(['off', 'no_agent', 'always']), central: z.array(z.string().min(1).max(64)).max(20).default([]), ring: ringSchema.default(DEFAULT_RING) })
+export type CallBack = z.infer<typeof callBackSchema>
 export type CallBackMode = z.infer<typeof callBackSchema>['mode']
-export const DEFAULT_CALL_BACK: z.infer<typeof callBackSchema> = { mode: 'off', central: [] }
+export const DEFAULT_CALL_BACK: z.infer<typeof callBackSchema> = { mode: 'off', central: [], ring: DEFAULT_RING }
 
 export const callFlowStepSchema = z.object({ id: z.string().min(1).max(32), title: z.string().min(1).max(40), detail: z.string().max(80) })
 export const callFlowSchema = z.array(callFlowStepSchema).min(1).max(12)

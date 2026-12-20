@@ -84,6 +84,32 @@ export const callRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): F
       `select 1 from call_centre.agent_presence where agent_crm_id = $1 and status = 'acw'
          and not exists (select 1 from call_centre.calls where agent_crm_id = $1 and ended_at is null)`, [userId])).rowCount)
 
+  /* A call that is ringing everyone belongs to nobody until one of them answers. */
+  const RINGING = `queue = 'ringing' and agent_crm_id is null and ended_at is null and started_at > now() - interval '5 minutes'`
+
+  /** Who is calling, for the incoming screen of everyone being rung. */
+  app.get('/calls/ringing', { preHandler: agent }, async (): Promise<{ number: string; name: string | null } | null> => {
+    const r = await pool.query<{ caller_number: string }>(`select caller_number from call_centre.calls where ${RINGING} order by started_at desc limit 1`)
+    const number = r.rows[0]?.caller_number
+    if (!number) return null
+    return { number, name: (await callerNames(env, pool, [number])).get(phoneTail(number))?.name ?? null }
+  })
+
+  /** My browser answered: the call is mine. Does nothing for a call that was routed to one agent, or that someone else already has. */
+  app.post('/calls/claim', { preHandler: agent }, async (req, reply) => {
+    const me = req.session!.user.id
+    const r = await pool.query<{ id: string }>(
+      `update call_centre.calls set agent_crm_id = $1, queue = 'general', answered_at = now()
+       where id = (select id from call_centre.calls where ${RINGING} order by started_at desc limit 1)
+         and agent_crm_id is null and not exists (select 1 from call_centre.calls where agent_crm_id = $1 and ended_at is null)
+       returning id`, [me])
+    if (r.rows[0]) {
+      await pool.query(`update call_centre.agent_presence set status = 'busy', idle_since = now() where agent_crm_id = $1`, [me])
+      await auditAs(pool, req, 'call.answer', 'call', r.rows[0].id)
+    }
+    return reply.code(204).send()
+  })
+
   app.get('/calls/wrap-up', { preHandler: agent }, async (req): Promise<PendingWrapUp> => {
     const me = req.session!.user.id
     if (!(await heldInWrapUp(me))) return { pending: false, call: null }

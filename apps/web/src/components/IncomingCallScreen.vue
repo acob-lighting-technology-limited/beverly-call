@@ -14,23 +14,32 @@ const phone = useSoftphone()
 const settings = useSettings()
 const router = useRouter()
 const call = ref<ActiveCall | null>(null)
+/** When the call is ringing everyone it has no agent yet, so only the caller is known. */
+const caller = ref<{ number: string; name: string | null } | null>(null)
 const box = ref<InstanceType<typeof CallStage>>()
 
 watch(() => phone.ringing, async (from) => {
   call.value = null
+  caller.value = null
   if (!from) return
   await nextTick()
   box.value?.focus() // not on a button, so a stray Enter cannot answer or decline
   // The routed call record has the real caller; the SDK may only name our own number.
-  try { const c = await api<ActiveCall | null>('/calls/active'); if (phone.ringing === from) call.value = c } catch { /* the ring itself is enough */ }
+  try {
+    const c = await api<ActiveCall | null>('/calls/active')
+    if (phone.ringing !== from) return
+    call.value = c
+    if (!c) { const r = await api<{ number: string; name: string | null } | null>('/calls/ringing'); if (phone.ringing === from) caller.value = r ?? null }
+  } catch { /* the ring itself is enough */ }
 }, { immediate: true })
 
 const number = computed(() => {
-  const n = call.value?.number ?? phone.ringing ?? ''
+  const n = call.value?.number ?? caller.value?.number ?? phone.ringing ?? ''
   return settings.p.mask ? maskPhone(n) : n
 })
-const named = computed(() => !!call.value && call.value.name !== call.value.number)
-const name = computed(() => (named.value ? call.value!.name : number.value || 'Unknown caller'))
+const known = computed(() => (call.value && call.value.name !== call.value.number ? call.value.name : caller.value?.name ?? null))
+const named = computed(() => !!known.value)
+const name = computed(() => known.value ?? (number.value || 'Unknown caller'))
 
 function answer(): void { phone.answer(); void router.push('/call') }
 </script>

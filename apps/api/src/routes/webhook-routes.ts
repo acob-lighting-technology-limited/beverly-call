@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify'
-import { CALL_ALERT, callBackSchema, DEFAULT_CALL_BACK } from '@beverly-call/shared'
+import { CALL_ALERT, callBackSchema, DEFAULT_CALL_BACK, type CallBack } from '@beverly-call/shared'
 import type { AppDeps } from '../app.js'
 import { parseRating, type CallAction, type CallEvent } from '../telephony/carrier.js'
 import { createCarrier, webhookSecret } from '../telephony/index.js'
@@ -7,7 +7,7 @@ import { toE164 } from '../telephony/provider.js'
 import { phoneTail } from '../beverly/beverly-api.js'
 import { callerLabel } from '../beverly/caller-names.js'
 import { LANGUAGE_DIGITS } from '../routing/ivr.js'
-import { pickAgent, pickCentral, type Candidate } from '../routing/pick-agent.js'
+import { pickAgent, pickCentral, pickEveryone, type Candidate } from '../routing/pick-agent.js'
 import { agentsOnShift } from '../shifts/store.js'
 import { notify, webPushSender } from '../notify/notify.js'
 import { LINE_CLOSED } from '../telephony/carrier.js'
@@ -67,7 +67,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
   }
 
   /** The admin's call handling: whether to call back instead of answering, and who is on the central desk. */
-  async function handling(): Promise<{ mode: 'off' | 'no_agent' | 'always'; central: string[] }> {
+  async function handling(): Promise<CallBack> {
     const s = await pool.query<{ value: unknown }>(`select value from call_centre.settings where key = 'call_back'`)
     const parsed = callBackSchema.safeParse(s.rows[0]?.value)
     return parsed.success ? parsed.data : { ...DEFAULT_CALL_BACK }
@@ -78,11 +78,14 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
    * leave a callback instead. The language is not known yet, so any free agent counts.
    */
   async function turnAway(ev: CallEvent, call: CallRow): Promise<CallAction | null> {
-    const { mode, central } = await handling()
+    const { mode, central, ring } = await handling()
     if (mode === 'off') return null
     if (mode === 'no_agent') {
       const free = await agentsToOffer()
-      if (pickCentral(free, central, Date.now()) || Object.values(LANGUAGE_DIGITS).some((l) => pickAgent(free, l, Date.now()))) return null
+      const someone = ring.mode === 'all'
+        ? Object.values(LANGUAGE_DIGITS).some((l) => pickEveryone(free, ring, l, Date.now()).length)
+        : Boolean(pickCentral(free, central, Date.now())) || Object.values(LANGUAGE_DIGITS).some((l) => pickAgent(free, l, Date.now()))
+      if (someone) return null
     }
     await addCallback(call, ev.callerNumber, call.language, mode === 'always' ? 'Call back requested' : 'No agent available')
     await pool.query(`update call_centre.calls set queue = 'general', disposition = 'no_agent', ended_at = coalesce(ended_at, now()) where id = $1`, [call.id])
@@ -146,12 +149,25 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     if (lang && call.queue === 'ivr') await pool.query(`update call_centre.calls set language = $2, queue = 'general' where id = $1`, [call.id, lang])
     if (call.agent_crm_id) return NOTHING           // already routed: duplicate event
     if (call.queue === 'waiting' || call.queue === 'dequeue') return NOTHING   // already on hold
+    if (call.queue === 'ringing') return NOTHING   // already ringing everyone
     const language = (lang ?? call.language) as Lang
 
     const working = (await agentsToOffer()).filter((c) => !tried.includes(c.agentId))
     // The central desk is rung first, on break or away too and whatever the language.
-    const desk = pickCentral(working, (await handling()).central, Date.now())
-    const agent = desk ?? pickAgent(working, language, Date.now())
+    const { central, ring } = await handling()
+    if (ring.mode === 'all') {
+      const all = pickEveryone(working, ring, language, Date.now())
+      // Nobody is marked busy: whoever answers claims the call from their browser (POST /calls/claim).
+      if (all.length) {
+        await pool.query(`update call_centre.calls set queue = 'ringing', language = $2 where id = $1`, [call.id, language])
+        const body = await callerLabel(env, pool, ev.callerNumber)
+        await Promise.all(all.map((a) => notify(pool, send, { userId: a.agentId, category: 'sys', tone: 'ok', title: CALL_ALERT.incoming, body, link: '/call', urgent: true })))
+        return { kind: 'dial_agent', clientName: all[0]!.clientName, clientNames: all.map((a) => a.clientName), callerId: env.AT_VIRTUAL_NUMBER, language,
+          missedUrl: wh.canHold ? url('missed=all') : undefined, ringbackUrl: audioUrl('ringback.wav') }
+      }
+    }
+    const desk = ring.mode === 'all' ? null : pickCentral(working, central, Date.now())
+    const agent = ring.mode === 'all' ? null : desk ?? pickAgent(working, language, Date.now())
 
     if (!agent) {
       // Someone who speaks the language is on the phone or wrapping up: hold the caller instead of turning them away.
@@ -252,6 +268,8 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     const q = Object.fromEntries(Object.entries(req.query as Record<string, string>).map(([k, v]) => [k.replace(/^(amp;)+/, ''), v])) as { nokey?: string; voicemail?: string; missed?: string; tried?: string; queued?: string }
     if (ev.active) {
       if (q.voicemail) return answer(await voicemail(ev, call))
+      // Everyone was rung and nobody answered.
+      if (q.missed === 'all') return answer(call.queue === 'ringing' && !call.agent_crm_id && !ev.talkSeconds ? await noAgent(ev, call, call.language as Lang) : NOTHING)
       if (q.missed) return answer(await missed(ev, call, q.missed, (q.tried ?? q.missed).split(',')))
       if (q.queued) return answer(call.queue === 'waiting' ? await noAgent(ev, call, call.language as Lang) : NOTHING)
       if (ev.direction === 'outbound') return answer(await platformCall(ev, call))
@@ -270,6 +288,15 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     if (call.queue === 'waiting') {
       await addCallback(call, ev.callerNumber, call.language, 'Hung up while waiting')
       await pool.query(`update call_centre.calls set queue = 'general', disposition = 'no_agent' where id = $1`, [call.id])
+    }
+    // Rang everyone and ended with nobody claiming it.
+    if (call.queue === 'ringing') {
+      if (!call.agent_crm_id && !ev.talkSeconds && !ev.recordingUrl) {
+        await addCallback(call, ev.callerNumber, call.language, 'Nobody answered')
+        await pool.query(`update call_centre.calls set disposition = 'missed' where id = $1 and disposition is null`, [call.id])
+        await notify(pool, send, { category: 'sys', tone: 'ye', title: 'Nobody answered a call', body: await callerLabel(env, pool, ev.callerNumber), link: '/cb' })
+      }
+      await pool.query(`update call_centre.calls set queue = 'general' where id = $1`, [call.id])
     }
     // Keep why a call did not go normally with the call, where the call log shows it.
     if (ev.hangupCause && ev.hangupCause !== 'NORMAL_CLEARING') {

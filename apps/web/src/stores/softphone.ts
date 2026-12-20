@@ -146,6 +146,8 @@ export const useSoftphone = defineStore('softphone', () => {
   /** The audio line is open: an answered incoming call, or an outgoing one now being connected. */
   function lineOpened(): void {
     clearTimeout(ack); clearTimeout(answerTimer); answering.value = false
+    // When a call rings everyone, this is how the server learns who got it.
+    if (ringing.value) void api('/calls/claim', { method: 'POST' })?.catch?.(() => undefined)
     ringing.value = null; dialling.value = false
     if (!connected.value) connectedAt.value = Date.now()
     connected.value = true

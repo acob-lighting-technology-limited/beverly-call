@@ -77,7 +77,7 @@ function render(a: CallAction, username?: string, audio?: PromptAudio): string {
       return `${XML}<Response><GetDigits timeout="8" numDigits="1" callbackUrl="${esc(a.callbackUrl)}">${speak('menu')}</GetDigits>${a.fallbackUrl ? `<Redirect>${esc(a.fallbackUrl)}</Redirect>` : `<Say>${PROMPTS.noChoice}</Say>`}</Response>`
     case 'dial_agent':
       // After a key press the tone is the answer: ring the agent at once, with no more talking.
-      return `${XML}<Response>${a.chimeUrl ? '' : speak('hold', a.language)}<Dial phoneNumbers="${esc(username ? `${username}.${a.clientName}` : a.clientName)}" record="true"${a.callerId ? ` callerId="${esc(a.callerId)}"` : ''}${ringback(a.language, a.ringbackUrl)}/>${a.missedUrl ? `<Redirect>${esc(a.missedUrl)}</Redirect>` : ''}</Response>`
+      return `${XML}<Response>${a.chimeUrl ? '' : speak('hold', a.language)}<Dial phoneNumbers="${esc((a.clientNames ?? [a.clientName]).map((c) => (username ? `${username}.${c}` : c)).join(','))}" record="true"${a.callerId ? ` callerId="${esc(a.callerId)}"` : ''}${ringback(a.language, a.ringbackUrl)}/>${a.missedUrl ? `<Redirect>${esc(a.missedUrl)}</Redirect>` : ''}</Response>`
     case 'queue': {
       const music = recordingFor(audio, 'queue', a.language)
       return `${XML}<Response>${speak('hold', a.language)}<Enqueue name="${esc(a.name)}" maxQueueTime="120"${music ? ` holdMusic="${esc(music)}"` : ''}/><Redirect>${esc(a.timeoutUrl)}</Redirect></Response>`

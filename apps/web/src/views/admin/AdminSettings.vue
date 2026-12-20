@@ -4,7 +4,7 @@
  * Used by: AdminView.
  */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import type { AlertLimits, CallBackMode, Outage, StaffUser } from '@beverly-call/shared'
+import { DEFAULT_RING, type AlertLimits, type CallBack, type CallBackMode, type Outage, type RingSettings, type StaffUser } from '@beverly-call/shared'
 import Icon from '@/components/Icon.vue'
 import StateBanner from '@/components/StateBanner.vue'
 import { api } from '@/lib/api'
@@ -22,10 +22,11 @@ const limitsRes = useResource(() => api<AlertLimits>('/admin/settings/alert_limi
 const outagesRes = useResource(() => api<Outage[]>('/admin/settings/outages'))
 const repliesRes = useResource(() => api<string[]>('/admin/settings/saved_replies'))
 
-const callBackRes = useResource(() => api<{ mode: CallBackMode; central: string[] }>('/admin/settings/call_back'))
+const callBackRes = useResource(() => api<CallBack>('/admin/settings/call_back'))
 const callBack = ref<CallBackMode>('off')
 const central = ref<string[]>([])
-watch(() => callBackRes.data.value, (v) => { if (v) { callBack.value = v.mode; central.value = [...v.central] } }, { immediate: true })
+const ring = ref<RingSettings>({ ...DEFAULT_RING })
+watch(() => callBackRes.data.value, (v) => { if (v) { callBack.value = v.mode; central.value = [...v.central]; ring.value = { ...(v.ring ?? DEFAULT_RING) } } }, { immediate: true })
 const staffRes = useResource(() => api<StaffUser[]>('/admin/users'))
 const staff = computed(() => (staffRes.data.value ?? []).filter((u) => u.active).sort((a, b) => a.name.localeCompare(b.name)))
 const CALL_BACK_OPTIONS: { id: CallBackMode; label: string; hint: string }[] = [
@@ -33,7 +34,11 @@ const CALL_BACK_OPTIONS: { id: CallBackMode; label: string; hint: string }[] = [
   { id: 'no_agent', label: 'When no agent is free', hint: 'The call is not answered and goes to Callbacks.' },
   { id: 'always', label: 'Always', hint: 'No call is answered. Every caller goes to Callbacks.' },
 ]
-const saveCallBack = (): Promise<void> => save('call_back', { mode: callBack.value, central: central.value }, 'Call handling')
+const saveCallBack = (): Promise<void> => save('call_back', { mode: callBack.value, central: central.value, ring: ring.value }, 'Call handling')
+async function toggleMember(id: string, on: boolean): Promise<void> {
+  ring.value.members = on ? [...new Set([...ring.value.members, id])] : ring.value.members.filter((x) => x !== id)
+  await saveCallBack()
+}
 async function toggleCentral(id: string, on: boolean): Promise<void> {
   central.value = on ? [...new Set([...central.value, id])] : central.value.filter((x) => x !== id)
   await saveCallBack()
@@ -74,6 +79,7 @@ interface Row { id: string; group: 'Calls' | 'Team and alerts'; icon: string; ti
 const rows = computed<Row[]>(() => [
   { id: 'number', group: 'Calls', icon: 'phone', title: 'Virtual number', summary: number.data.value?.virtualNumber ?? 'Not set', words: 'phone line carrier africa talking' },
   { id: 'callback', group: 'Calls', icon: 'phone', title: 'Call back instead of answering', summary: SUMMARY_MODE[callBack.value], words: 'credit cost charge reject answer callback' },
+  { id: 'ring', group: 'Calls', icon: 'bell', title: 'Who a call rings', summary: ring.value.mode === 'all' ? 'Everyone at once' : 'One agent at a time', words: 'ring all everyone first to answer break away language group' },
   { id: 'central', group: 'Calls', icon: 'users', title: 'Central desk', summary: central.value.length ? central.value.map(staffName).join(', ') : 'Nobody chosen', words: 'receptionist front desk break away always ring first' },
   { id: 'limits', group: 'Team and alerts', icon: 'bell', title: 'Alert limits', summary: limits.value ? `${limits.value.longestWaitSeconds}s wait, ${limits.value.abandonRatePct}% abandon, ${limits.value.creditDays} days credit` : 'Loading', words: 'wait abandon credit warning threshold' },
   { id: 'outages', group: 'Team and alerts', icon: 'alert', title: 'Outages shown to agents', summary: outages.value.length ? `${outages.value.length} active` : 'None active', words: 'power area message' },
@@ -118,6 +124,19 @@ const toggle = (id: string): void => { openId.value = openId.value === id && !wi
           <template v-else-if="r.id === 'callback'">
             <p class="adm-sub">A call that is never answered costs the caller nothing while they wait. Callers who are turned away go to Callbacks.</p>
             <label v-for="o in CALL_BACK_OPTIONS" :key="o.id" class="st-opt"><input v-model="callBack" type="radio" name="call-back" :value="o.id" :disabled="!canEdit || !callBackRes.data.value" @change="saveCallBack" /><span>{{ o.label }}<small>{{ o.hint }}</small></span></label>
+          </template>
+
+          <template v-else-if="r.id === 'ring'">
+            <label class="st-opt"><input v-model="ring.mode" type="radio" name="ring-mode" value="one" :disabled="!canEdit || !callBackRes.data.value" @change="saveCallBack" /><span>One agent at a time<small>The free agent who has waited longest is rung. Central desk first.</small></span></label>
+            <label class="st-opt"><input v-model="ring.mode" type="radio" name="ring-mode" value="all" :disabled="!canEdit || !callBackRes.data.value" @change="saveCallBack" /><span>Everyone at once<small>All of them ring and the first to answer takes the call. Picking up is their choice.</small></span></label>
+            <template v-if="ring.mode === 'all'">
+              <p class="adm-sub">Beverly Call must be open for someone's browser to ring. Anyone already on a call or in wrap-up is left alone.</p>
+              <label class="adm-pick"><input v-model="ring.onBreak" type="checkbox" :disabled="!canEdit" @change="saveCallBack" /><span>Ring people on Break</span></label>
+              <label class="adm-pick"><input v-model="ring.onAway" type="checkbox" :disabled="!canEdit" @change="saveCallBack" /><span>Ring people who are Away</span></label>
+              <label class="st-opt"><span>Caller's language</span><select v-model="ring.language" :disabled="!canEdit" @change="saveCallBack"><option value="preferred">Speakers first, else everyone</option><option value="required">Speakers only</option><option value="ignore">Ring everyone</option></select></label>
+              <p class="adm-sub">Who is rung. Tick nobody to ring everyone who takes calls.</p>
+              <label v-for="u in staff" :key="u.id" class="adm-pick"><input type="checkbox" :checked="ring.members.includes(u.id)" :disabled="!canEdit" :aria-label="`${u.name} is rung`" @change="toggleMember(u.id, ($event.target as HTMLInputElement).checked)" /><span>{{ u.name }}<small>{{ u.roleLabel ?? u.role }}</small></span></label>
+            </template>
           </template>
 
           <template v-else-if="r.id === 'central'">
