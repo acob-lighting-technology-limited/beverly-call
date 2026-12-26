@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { LanguageCode } from '@beverly-call/shared'
 import type { Env } from '../config/env.js'
 import type { FetchLike } from '../beverly/beverly-auth.js'
-import { PROMPTS, promptAudio, promptText, recordingFor, type PromptAudio } from '../routing/ivr.js'
+import { PROMPTS, promptAudio, recordingFor, said, type PromptAudio } from '../routing/ivr.js'
 import { ProviderUnavailable, toE164, type CommunicationsProvider } from './provider.js'
 import { secretFrom, secretMatches, type CallAction, type CallEvent, type Carrier, type CarrierWebhooks, type SmsEvent } from './carrier.js'
 
@@ -65,8 +65,8 @@ export function renderAction(a: CallAction, username?: string, audio?: PromptAud
 
 function render(a: CallAction, username?: string, audio?: PromptAudio): string {
   const speak = (key: 'menu' | 'hold' | 'waiting' | 'noAgent' | 'voicemail' | 'thanks', language?: LanguageCode): string => {
-    const url = recordingFor(audio, key, language)
-    return url ? `<Play url="${esc(url)}"/>` : `<Say>${esc(promptText(key))}</Say>`
+    const how = said(audio, a.words, key, language)
+    return 'url' in how ? `<Play url="${esc(how.url)}"/>` : `<Say>${esc(how.text)}</Say>`
   }
   const ringback = (language?: LanguageCode, fallback?: string): string => {
     const url = recordingFor(audio, 'ringback', language) ?? fallback
@@ -81,8 +81,8 @@ function render(a: CallAction, username?: string, audio?: PromptAudio): string {
     case 'queue': {
       const music = recordingFor(audio, 'queue', a.language)
       // A language with only a "hold" recording keeps hearing it, rather than English text-to-speech.
-      const said = !recordingFor(audio, 'waiting', a.language) && recordingFor(audio, 'hold', a.language) && a.language !== 'en' ? 'hold' : 'waiting'
-      return `${XML}<Response>${speak(said, a.language)}<Enqueue name="${esc(a.name)}" maxQueueTime="120"${music ? ` holdMusic="${esc(music)}"` : ''}/><Redirect>${esc(a.timeoutUrl)}</Redirect></Response>`
+      const prompt = !a.words?.waiting && !recordingFor(audio, 'waiting', a.language) && recordingFor(audio, 'hold', a.language) && a.language !== 'en' ? 'hold' : 'waiting'
+      return `${XML}<Response>${speak(prompt, a.language)}<Enqueue name="${esc(a.name)}" maxQueueTime="120"${music ? ` holdMusic="${esc(music)}"` : ''}/><Redirect>${esc(a.timeoutUrl)}</Redirect></Response>`
     }
     case 'dequeue':
       return `${XML}<Response><Dequeue name="${esc(a.name)}" phoneNumber="${esc(a.number)}"/></Response>`
@@ -92,6 +92,8 @@ function render(a: CallAction, username?: string, audio?: PromptAudio): string {
       return `${XML}<Response>${speak('thanks', a.language)}</Response>`
     case 'dial_number':
       return `${XML}<Response><Dial phoneNumbers="${esc(a.number)}" record="true"${a.callerId ? ` callerId="${esc(a.callerId)}"` : ''}/></Response>`
+    case 'closed':
+      return `${XML}<Response><Say>${esc(a.text)}</Say></Response>`
     case 'reject':
       return `${XML}<Response><Reject/></Response>`
     case 'no_agent':

@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { LanguageCode } from '@beverly-call/shared'
 import type { Env } from '../config/env.js'
 import type { FetchLike } from '../beverly/beverly-auth.js'
-import { PROMPTS, promptAudio, promptText, recordingFor, type PromptAudio } from '../routing/ivr.js'
+import { PROMPTS, promptAudio, said, type PromptAudio } from '../routing/ivr.js'
 import { ProviderUnavailable, toE164, type CommunicationsProvider } from './provider.js'
 import { secretFrom, secretMatches, type CallAction, type CallEvent, type Carrier, type CarrierWebhooks } from './carrier.js'
 
@@ -42,16 +42,16 @@ type Verb = Record<string, unknown>
 
 export function renderAction(a: CallAction, ev: CallEvent, agentDomain: string | undefined, audio?: PromptAudio): Verb[] {
   const speak = (key: 'hold' | 'noAgent', language?: LanguageCode): Verb => {
-    const url = recordingFor(audio, key, language)
-    return url ? { verb: 'play', url } : { verb: 'say', text: promptText(key) }
+    const how = said(audio, a.words, key, language)
+    return 'url' in how ? { verb: 'play', url: how.url } : { verb: 'say', text: how.text }
   }
-  const menu = recordingFor(audio, 'menu')
+  const menu = said(audio, a.words, 'menu')
   switch (a.kind) {
     case 'language_menu':
       if (ev.gatherTimedOut) return [{ verb: 'say', text: PROMPTS.noChoice }, { verb: 'hangup' }]
       return [
         ...(a.notice ? [{ verb: 'say', text: a.notice }] : []),
-        { verb: 'gather', input: ['digits'], numDigits: 1, timeout: 10, actionHook: a.callbackUrl, ...(menu ? { play: { url: menu } } : { say: { text: promptText('menu') } }) },
+        { verb: 'gather', input: ['digits'], numDigits: 1, timeout: 10, actionHook: a.callbackUrl, ...('url' in menu ? { play: { url: menu.url } } : { say: { text: menu.text } }) },
         { verb: 'say', text: PROMPTS.noChoice }, { verb: 'hangup' },
       ]
     case 'dial_agent':
@@ -61,6 +61,8 @@ export function renderAction(a: CallAction, ev: CallEvent, agentDomain: string |
       ]
     case 'dial_number':
       return [{ verb: 'dial', answerOnBridge: true, ...(a.callerId ? { callerId: a.callerId } : {}), target: [{ type: 'phone', number: a.number }] }]
+    case 'closed':
+      return [{ verb: 'say', text: a.text }, { verb: 'hangup' }]
     case 'reject':
       return [{ verb: 'hangup' }]
     // Jambonz is not asked to hold or record messages (canHold is unset); these keep the switch complete.

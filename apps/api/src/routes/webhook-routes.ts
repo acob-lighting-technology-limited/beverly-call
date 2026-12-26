@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify'
-import { CALL_ALERT, callBackSchema, DEFAULT_CALL_BACK, outagesSchema, type CallBack } from '@beverly-call/shared'
+import { CALL_ALERT, callBackSchema, DEFAULT_CALL_BACK, DEFAULT_MESSAGES, DEFAULT_PHONE_MENU, outagesSchema, phoneMenuSchema, type PhoneMenu, type CallBack } from '@beverly-call/shared'
 import type { AppDeps } from '../app.js'
 import { parseRating, type CallAction, type CallEvent } from '../telephony/carrier.js'
 import { createCarrier, webhookSecret } from '../telephony/index.js'
@@ -7,7 +7,7 @@ import { toE164 } from '../telephony/provider.js'
 import { phoneTail } from '../beverly/beverly-api.js'
 import { callerLabel } from '../beverly/caller-names.js'
 import { stamp } from '../analytics/timings.js'
-import { LANGUAGE_DIGITS, outageNotice } from '../routing/ivr.js'
+import { isOpen, LANGUAGE_DIGITS, outageNotice, wordingOf } from '../routing/ivr.js'
 import { pickAgent, pickCentral, pickEveryone, type Candidate } from '../routing/pick-agent.js'
 import { agentsOnShift } from '../shifts/store.js'
 import { notify, webPushSender } from '../notify/notify.js'
@@ -15,6 +15,7 @@ import { LINE_CLOSED } from '../telephony/carrier.js'
 
 interface CallRow { id: string; queue: string; agent_crm_id: string | null; language: string; disposition?: string | null; turned_away?: boolean }
 const TURNED_AWAY = 'Not answered, added to callbacks'
+const OUT_OF_HOURS = 'Called outside opening hours'
 interface PresenceRow { agent_crm_id: string; client_name: string; status: string; languages: string[]; skills: string[]; idle_since: Date; last_seen: Date }
 
 const NOTHING: CallAction = { kind: 'nothing' }
@@ -73,6 +74,24 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     const s = await pool.query<{ value: unknown }>(`select value from call_centre.settings where key = 'call_back'`)
     const parsed = callBackSchema.safeParse(s.rows[0]?.value)
     return parsed.success ? parsed.data : { ...DEFAULT_CALL_BACK }
+  }
+
+  /** The admin's phone menu, or the built-in one. */
+  async function phoneMenu(): Promise<PhoneMenu> {
+    const r = await pool.query<{ value: unknown }>(`select value from call_centre.settings where key = 'phone_menu'`)
+    const parsed = phoneMenuSchema.safeParse(r.rows[0]?.value)
+    return parsed.success ? parsed.data : DEFAULT_PHONE_MENU
+  }
+
+  /** Outside opening hours nobody is rung: the caller hears why and is left a callback. */
+  async function closedFor(ev: CallEvent, call: CallRow): Promise<CallAction | null> {
+    const menu = await phoneMenu()
+    if (isOpen(menu.hours)) return null
+    await addCallback(call, ev.callerNumber, call.language, OUT_OF_HOURS)
+    await pool.query(`update call_centre.calls set queue = 'general', disposition = 'no_agent', ended_at = coalesce(ended_at, now()) where id = $1`, [call.id])
+    await pool.query(`insert into call_centre.call_notes (call_id, author_crm_id, author_name, body) values ($1, 'system', 'Phone network', $2)`, [call.id, OUT_OF_HOURS])
+    await notify(pool, send, { category: 'cb', tone: 'ye', title: 'Someone called while closed', body: await callerLabel(env, pool, ev.callerNumber), link: '/cb' })
+    return { kind: 'closed', text: menu.messages.closed || DEFAULT_MESSAGES.closed }
   }
 
   /** The admin's listed outages, to tell a caller before the menu. Nothing when the notice is switched off. */
@@ -150,7 +169,9 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     // No key heard in time: connect in English rather than hang up. Some phone networks never deliver the key press.
     // Take the first number key: some networks send it with a '#' or twice.
     const key = ev.dtmfDigits?.replace(/\D/g, '').charAt(0)
-    const lang = (key ? LANGUAGE_DIGITS[key] : undefined) ?? (noKey >= 2 && call.queue === 'ivr' ? 'en' : undefined)
+    const { languages } = await phoneMenu()
+    const chosen = key ? LANGUAGE_DIGITS[key] : undefined
+    const lang = (chosen && languages.includes(chosen) ? chosen : undefined) ?? (noKey >= 2 && call.queue === 'ivr' ? (languages.includes('en') ? 'en' : languages[0]) : undefined)
     if (call.queue === 'ivr' && !lang) {
       // Both addresses count the try: a timeout may come back through either, and must still end in a connection.
       const next = `${menuUrl()}&nokey=${noKey + 1}`
@@ -255,7 +276,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
       req.log.warn({ fields: Object.keys((req.body ?? {}) as object) }, 'voice event not understood')
       return reply.code(400).send({ error: 'Invalid event' })
     }
-    const answer = async (a: CallAction) => { const r = await wh.reply(a, ev); return reply.type(r.contentType).send(r.body) }
+    const answer = async (a: CallAction) => { const r = await wh.reply({ ...a, words: wordingOf(await phoneMenu()) }, ev); return reply.type(r.contentType).send(r.body) }
     await pool.query(`insert into call_centre.webhook_heartbeat (provider, last_seen) values ($1, now())
                       on conflict (provider) do update set last_seen = now()`, [wh.heartbeatName])
 
@@ -274,8 +295,8 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
       `insert into call_centre.calls (at_session_id, direction, caller_number, queue) values ($1,$2,$3,'ivr') on conflict (at_session_id) do nothing`,
       [ev.sessionId, ev.direction, ev.callerNumber])
     const c = await pool.query<CallRow>(`select id, queue, agent_crm_id, language, disposition,
-         exists (select 1 from call_centre.call_notes n where n.call_id = calls.id and n.body = $2) as turned_away
-       from call_centre.calls where at_session_id = $1`, [ev.sessionId, TURNED_AWAY])
+         exists (select 1 from call_centre.call_notes n where n.call_id = calls.id and n.body in ($2, $3)) as turned_away
+       from call_centre.calls where at_session_id = $1`, [ev.sessionId, TURNED_AWAY, OUT_OF_HOURS])
     const call = c.rows[0]
     if (!call) return reply.code(500).send({ error: 'Call not recorded' })
 
@@ -290,7 +311,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
       if (ev.direction === 'outbound') return answer(await platformCall(ev, call))
       // The carrier asking again about a call already refused must not start the menu.
       if (call.turned_away) return answer({ kind: 'reject' })
-      const refused = created.rowCount ? await turnAway(ev, call) : null
+      const refused = created.rowCount ? (await turnAway(ev, call)) ?? (await closedFor(ev, call)) : null
       if (refused) return answer(refused)
       const chose = call.queue === 'ivr' && Boolean(LANGUAGE_DIGITS[ev.dtmfDigits?.replace(/\D/g, '').charAt(0) ?? ''])
       const next = await route(ev, call, Number(q.nokey) || 0)

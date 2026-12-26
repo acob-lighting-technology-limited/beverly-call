@@ -1,4 +1,4 @@
-import type { LanguageCode, Outage } from '@beverly-call/shared'
+import { DEFAULT_MESSAGES, defaultMenuText, MENU_CHOICES, type LanguageCode, type MessageKey, type Outage, type PhoneMenu } from '@beverly-call/shared'
 
 /** Digit -> language for the IVR language menu. Matches the prototype call flow: EN HA YO IG PCM. */
 export const LANGUAGE_DIGITS: Record<string, LanguageCode> = { '1': 'en', '2': 'ha', '3': 'yo', '4': 'ig', '5': 'pcm' }
@@ -25,15 +25,35 @@ export function recordingFor(audio: PromptAudio | undefined, key: 'menu' | 'hold
 
 /** What callers hear, once, for every carrier. Adapters only decide how it is encoded. */
 export const PROMPTS = {
-  // "Haycob" is how ACOB is said. Each choice is offered in its own language; record a "menu" file for natural voices.
-  menu: 'Thank you for calling Haycob Lighting Technology Limited. This call is recorded. For English, press 1. Don Hausa, danna biyu. Fun ede Yoruba, te eta. Maka asusu Igbo, pia ano. For Pidgin, press 5.',
+  ...DEFAULT_MESSAGES,
   noChoice: 'We did not get your choice. Goodbye.',
-  hold: 'Please hold while we connect you.',
-  waiting: 'All of our agents are on other calls. Please hold. If you have to hang up, we will call you back.',
-  noAgent: 'All of our agents are busy. We have saved your number and will call you back shortly. Thank you for calling Haycob Lighting Technology Limited.',
-  voicemail: 'All of our agents are busy. Please leave your name and message after the beep, then press the hash key. We will call you back.',
-  thanks: 'Thank you. We will call you back shortly.',
 } as const
+
+/** The admin's own wording for the messages they changed. */
+export type Wording = Partial<Record<MessageKey, string>>
+
+export function wordingOf(menu: PhoneMenu): Wording {
+  const words: Wording = {}
+  for (const [key, value] of Object.entries(menu.messages)) if (value) words[key as MessageKey] = value
+  // A menu with fewer languages must not offer the others, so it cannot use the recording of all of them.
+  if (!words.menu && menu.languages.length < MENU_CHOICES.length) words.menu = defaultMenuText(menu.languages)
+  return words
+}
+
+/**
+ * How to say a message: a recording to play, or text to read out. Reworded English replaces the English recording,
+ * which no longer says the same thing; a recording in another language is kept.
+ */
+export function said(audio: PromptAudio | undefined, words: Wording | undefined, key: Exclude<MessageKey, 'closed'>, language?: LanguageCode): { url: string } | { text: string } {
+  const own = words?.[key]
+  const english = key === 'menu' || !language || language === 'en'
+  const url = own && english ? undefined : recordingFor(audio, key, language)
+  if (url) return { url }
+  if (!own) return { text: promptText(key) }
+  return { text: key === 'menu' && isChristmasSeason() ? `${SEASON_GREETING} ${own}` : own }
+}
+
+const SEASON_GREETING = "Season's greetings from all of us."
 
 /** More than this and the caller is kept from the menu too long. */
 const MAX_SPOKEN_OUTAGES = 3
@@ -63,6 +83,17 @@ export function isChristmasSeason(now = new Date(), override = process.env.SEASO
 
 /** The words to speak. In season the opening greeting wishes the caller well. */
 export function promptText(key: keyof typeof PROMPTS, now = new Date()): string {
-  if (key === 'menu' && isChristmasSeason(now)) return `Season's greetings from all of us. ${PROMPTS.menu}`
+  if (key === 'menu' && isChristmasSeason(now)) return `${SEASON_GREETING} ${PROMPTS.menu}`
   return PROMPTS[key]
+}
+
+/** Whether the line is inside its opening hours, Lagos time (UTC+1 all year). Hours switched off means always open. */
+export function isOpen(hours: PhoneMenu['hours'], now = new Date()): boolean {
+  if (!hours.enabled) return true
+  const local = new Date(now.getTime() + 3_600_000)
+  const at = local.toISOString().slice(11, 16)
+  const today = local.getUTCDay()
+  if (hours.open <= hours.close) return hours.days.includes(today) && at >= hours.open && at < hours.close
+  // Past midnight: the early hours belong to the day before.
+  return (hours.days.includes(today) && at >= hours.open) || (hours.days.includes((today + 6) % 7) && at < hours.close)
 }

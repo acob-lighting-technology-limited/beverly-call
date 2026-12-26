@@ -18,6 +18,7 @@ Static web app plus the API as one Vercel Function (`api/index.mjs`, 30 s limit)
 2. **Outage list.** The notice is on by default. Remove stale entries and reword anything meant only for agents, or switch off "Tell callers too" in Admin, Settings, Outages right after the release.
 3. **A test call** with one outage listed, to hear the notice on the real line.
 4. **Timing columns.** Apply `db/baseline/20261226100000_call_centre_call_timings.sql` after checking that the version is free in `supabase_migrations.schema_migrations`, which is shared with Beverly. Calls work without it, but no timings are recorded and the "Caller waiting" card stays hidden.
+5. **Phone menu setting.** Apply `db/baseline/20261226110000_call_centre_phone_menu.sql`, checking the version the same way. Until then the standard menu plays and saving the Phone menu setting fails.
 
 ## Built since the first audit
 Browser softphone, queue routing and agent dialling, hold queue, voicemail, callbacks, case pipeline, contacts and bulk SMS, shifts, and recording storage in SharePoint. See [ARCHITECTURE.md](../ARCHITECTURE.md).

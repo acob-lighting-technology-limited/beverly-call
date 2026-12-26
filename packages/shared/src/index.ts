@@ -195,6 +195,7 @@ export const customerDetailSchema = z.object({
 export type CustomerDetail = z.infer<typeof customerDetailSchema>
 
 export * from './desk.js'
+export * from './phone-menu.js'
 
 /** What the analytics are built on, and whether the call records behind them are sound. Shown under the numbers. */
 export const dataCheckSchema = z.object({

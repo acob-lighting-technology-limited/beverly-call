@@ -7,6 +7,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { DEFAULT_RING, type AlertLimits, type CallBack, type CallBackMode, type Outage, type RingSettings, type StaffUser } from '@beverly-call/shared'
 import Icon from '@/components/Icon.vue'
 import StateBanner from '@/components/StateBanner.vue'
+import PhoneMenuSettings from '@/components/PhoneMenuSettings.vue'
 import { api } from '@/lib/api'
 import { useResource } from '@/lib/use-resource'
 import { useSession } from '@/stores/session'
@@ -79,6 +80,7 @@ const staffName = (id: string): string => staff.value.find((u) => u.id === id)?.
 interface Row { id: string; group: 'Calls' | 'Team and alerts'; icon: string; title: string; summary: string; words: string }
 const rows = computed<Row[]>(() => [
   { id: 'number', group: 'Calls', icon: 'phone', title: 'Virtual number', summary: number.data.value?.virtualNumber ?? 'Not set', words: 'phone line carrier africa talking' },
+  { id: 'phonemenu', group: 'Calls', icon: 'phone', title: 'Phone menu', summary: 'Messages, languages and opening hours', words: 'greeting ivr voice closed hours wording recording' },
   { id: 'callback', group: 'Calls', icon: 'phone', title: 'Call back instead of answering', summary: SUMMARY_MODE[callBack.value], words: 'credit cost charge reject answer callback' },
   { id: 'ring', group: 'Calls', icon: 'bell', title: 'Who a call rings', summary: ring.value.mode === 'all' ? 'Everyone at once' : 'One agent at a time', words: 'ring all everyone first to answer break away language group' },
   { id: 'central', group: 'Calls', icon: 'users', title: 'Central desk', summary: central.value.length ? central.value.map(staffName).join(', ') : 'Nobody chosen', words: 'receptionist front desk break away always ring first' },
@@ -121,6 +123,8 @@ const toggle = (id: string): void => { openId.value = openId.value === id && !wi
           <template v-if="r.id === 'number'">
             <p class="adm-sub">The number customers call. It is set where the phone line is connected, so it cannot be changed here.</p>
           </template>
+
+          <PhoneMenuSettings v-else-if="r.id === 'phonemenu'" :can-edit="canEdit" />
 
           <template v-else-if="r.id === 'callback'">
             <p class="adm-sub">A call that is never answered costs the caller nothing while they wait. Callers who are turned away go to Callbacks.</p>

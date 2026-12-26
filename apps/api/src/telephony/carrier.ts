@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto'
 import type { LanguageCode } from '@beverly-call/shared'
+import type { Wording } from '../routing/ivr.js'
 import type { CommunicationsProvider } from './provider.js'
 
 /**
@@ -42,6 +43,8 @@ export interface SmsEvent { from: string; text: string }
 export type CallAction = {
   /** Played first, to tell the caller their key press was heard. */
   chimeUrl?: string
+  /** The admin's own wording for any message in this reply. */
+  words?: Wording
 } & (
   | { kind: 'language_menu'; callbackUrl: string; fallbackUrl?: string; /** Spoken before the menu. */ notice?: string }
   | { kind: 'dial_agent'; clientName: string; /** Ring all of these at once; the first to answer takes the call. */ clientNames?: string[]; callerId?: string; language?: LanguageCode; missedUrl?: string; ringbackUrl?: string }
@@ -52,6 +55,8 @@ export type CallAction = {
   | { kind: 'dial_number'; number: string; callerId?: string }
   | { kind: 'no_agent'; language?: LanguageCode }
   | { kind: 'reject' }
+  /** Outside opening hours: say this and end the call. */
+  | { kind: 'closed'; text: string }
   | { kind: 'nothing' }
 )
 
