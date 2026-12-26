@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** Bulk SMS: choose who, write the message, check the count and cost, send, and see what reached whom. */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { smsParts, SMS_MAX_LENGTH, type ContactGroups, type SmsAudience, type SmsCampaign, type SmsCampaignDetail, type SmsPreview } from '@beverly-call/shared'
+import { smsParts, SMS_MARKETING_HOURS, SMS_MAX_LENGTH, type ContactGroups, type SmsAudience, type SmsCampaign, type SmsCampaignDetail, type SmsPreview } from '@beverly-call/shared'
 import Icon from '@/components/Icon.vue'
 import Modal from '@/components/Modal.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -28,12 +28,13 @@ onMounted(async () => {
 })
 
 /* ---- who ---- */
+const kind = ref<SmsAudience['kind']>('marketing')
 const categories = ref<string[]>([])
 const contactStations = ref<string[]>([])
 const stations = ref<string[]>([])
 const typed = ref('')
 const numbers = computed(() => typed.value.split(/[\n,;]+/).map((n) => n.trim()).filter((n) => n.replace(/\D/g, '').length >= 7))
-const audience = computed<SmsAudience>(() => ({ categories: categories.value, contactStations: contactStations.value, stations: stations.value, numbers: numbers.value.slice(0, 2000) }))
+const audience = computed<SmsAudience>(() => ({ kind: kind.value, categories: categories.value, contactStations: contactStations.value, stations: stations.value, numbers: numbers.value.slice(0, 2000) }))
 const chosen = computed(() => !!(categories.value.length || contactStations.value.length || stations.value.length || numbers.value.length))
 const toggle = (list: string[], id: string): string[] => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id])
 const savedStations = computed(() => Object.entries(groups.value?.stations ?? {}).sort(([a], [b]) => a.localeCompare(b)))
@@ -57,7 +58,7 @@ const title = ref('')
 const message = ref('')
 const parts = computed(() => smsParts(message.value))
 const example = computed(() => message.value.replace(/\{name\}/gi, preview.value?.sample[0]?.name?.split(' ')[0] || 'Customer'))
-const canSend = computed(() => !!(preview.value?.ready && preview.value.recipients && preview.value.recipients <= preview.value.limit && title.value.trim() && message.value.trim()))
+const canSend = computed(() => !!(preview.value?.ready && preview.value.open && preview.value.recipients && preview.value.recipients <= preview.value.limit && title.value.trim() && message.value.trim()))
 
 /* ---- send ---- */
 const confirming = ref(false)
@@ -104,7 +105,7 @@ async function retry(id: string): Promise<void> {
 function exportOne(c: SmsCampaignDetail): void {
   downloadCsv('sms-report', ['Name', 'Phone', 'Status', 'Reason'], c.recipients.map((r) => [r.name, show(r.phone), r.status, r.error]))
 }
-const WORDS: Record<string, string> = { queued: 'Waiting', sending: 'Unconfirmed', sent: 'Sent', failed: 'Failed', skipped: 'Opted out', cancelled: 'Stopped' }
+const WORDS: Record<string, string> = { queued: 'Waiting', sending: 'Unconfirmed', sent: 'Sent', failed: 'Failed', skipped: 'Left out', cancelled: 'Stopped' }
 const TONE: Record<string, string> = { sent: 'ok', failed: 'bad', queued: 'vi', sending: 'ye', skipped: 'ye', cancelled: 'ye' }
 </script>
 
@@ -114,6 +115,12 @@ const TONE: Record<string, string> = { sent: 'ok', failed: 'bad', queued: 'vi', 
     <div class="bento">
       <div class="c s7 w2">
         <div class="hd"><Icon name="users" /><b>1. Who gets it</b></div>
+        <p class="sm-label">Type of message</p>
+        <div class="sm-chips">
+          <button :class="{ on: kind === 'marketing' }" :aria-pressed="kind === 'marketing'" @click="kind = 'marketing'">Marketing</button>
+          <button :class="{ on: kind === 'service' }" :aria-pressed="kind === 'service'" @click="kind = 'service'">Service notice</button>
+        </div>
+        <p class="sm-label">{{ kind === 'marketing' ? `Offers and promotions. Only contacts who agreed get it, between ${SMS_MARKETING_HOURS.from}:00 and ${SMS_MARKETING_HOURS.to}:00.` : 'Outages, payments, safety and account news. Not for selling anything.' }}</p>
         <template v-if="groups">
           <p class="sm-label">Contact categories</p>
           <div class="sm-chips">
@@ -142,8 +149,9 @@ const TONE: Record<string, string> = { sent: 'ok', failed: 'bad', queued: 'vi', 
           <template v-else-if="!preview">Counting…</template>
           <template v-else>
             <b>{{ preview.recipients }} {{ preview.recipients === 1 ? 'person' : 'people' }}</b> · {{ preview.recipients * parts }} SMS in total
-            <small v-if="preview.optedOut || preview.duplicates || preview.invalid">Left out: {{ preview.optedOut }} opted out, {{ preview.duplicates }} repeated, {{ preview.invalid }} not a Nigerian mobile number.</small>
+            <small v-if="preview.optedOut || preview.duplicates || preview.invalid || preview.noConsent">Left out: <template v-if="preview.noConsent">{{ preview.noConsent }} not agreed to marketing, </template>{{ preview.optedOut }} opted out, {{ preview.duplicates }} repeated, {{ preview.invalid }} not a Nigerian mobile number.</small>
             <small v-if="preview.recipients > preview.limit" class="sm-bad">At most {{ preview.limit }} at a time. Choose fewer groups.</small>
+            <small v-if="!preview.open" class="sm-bad">Marketing texts can only go out between 8am and 8pm.</small>
             <small v-if="!preview.ready" class="sm-bad">SMS is not set up on the phone service yet.</small>
           </template>
         </div>
@@ -173,6 +181,7 @@ const TONE: Record<string, string> = { sent: 'ok', failed: 'bad', queued: 'vi', 
     </div>
 
     <Modal :open="confirming" title="Send this message?" @close="confirming = false">
+      <div class="row"><span>Type</span><b>{{ kind === 'marketing' ? 'Marketing' : 'Service notice' }}</b></div>
       <div class="row"><span>Recipients</span><b>{{ preview?.recipients }}</b></div>
       <div class="row"><span>SMS to be charged</span><b>{{ (preview?.recipients ?? 0) * parts }}</b></div>
       <div v-if="preview?.sample.length" class="row"><span>Including</span><span translate="no">{{ preview.sample.slice(0, 3).map((p) => p.name || show(p.phone)).join(', ') }}</span></div>

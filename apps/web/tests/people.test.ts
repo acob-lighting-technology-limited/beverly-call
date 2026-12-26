@@ -9,6 +9,10 @@ describe('contact spreadsheet', () => {
       { name: 'Obi, Ada', phone: '08035550142', organisation: undefined, note: 'line one\nline two', stationId: undefined, categories: ['shs', 'staff'] },
     ])
   })
+  it('records marketing consent only when the sheet says yes', () => {
+    const [a, b] = rowsToContacts(parseCsv('Name,Phone,Marketing consent\nAda,08035550142,Yes\nBola,08035550143,'), [])!
+    expect(a!.smsMarketingOptIn).toBe(true); expect(b!.smsMarketingOptIn).toBeUndefined()
+  })
   it('needs a name and a phone column', () => expect(rowsToContacts(parseCsv('a,b\n1,2'), [])).toBeNull())
   it('never lets a cell run as a formula, but keeps phone numbers', () => {
     expect(csvField('=1+1')).toBe(`"'=1+1"`)
