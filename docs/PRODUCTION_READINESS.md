@@ -1,12 +1,12 @@
 # Beverly Call: production readiness
 
-Last checked: 2026-12-26, on branch `feat/phase-1-outage-notice`. "Verified" lists what was run on that date. Nothing was run against production, the live database or the carrier.
+Last checked: 2026-12-26, on branch `feat/phase-4-phone-menu`. "Verified" lists what was run on that date. Nothing was run against production, the live database or the carrier.
 
 ## Verified
 | Check | Result |
 |---|---|
 | Typecheck (`pnpm typecheck`) | passes |
-| Tests (`pnpm test`) | 449 API tests and 77 web tests pass |
+| Tests (`pnpm test`) | 463 API tests and 78 web tests pass |
 
 ## Deployment shape
 Static web app plus the API as one Vercel Function (`api/index.mjs`, 30 s limit) in the same project, so the session cookie is first-party. `/api/*` is rewritten to the function. Pushes to `master` deploy production at https://call.acoblighting.com. `vercel.json` runs `ingest` and `sweep` every minute and `purge` and `verify-audit` daily.
@@ -17,7 +17,7 @@ Static web app plus the API as one Vercel Function (`api/index.mjs`, 30 s limit)
    Add any other host to `RECORDING_SOURCE_HOSTS` (the list replaces the default, so keep `africastalking.com` in it). A refused recording stays queued and is retried.
 2. **Outage list.** The notice is on by default. Remove stale entries and reword anything meant only for agents, or switch off "Tell callers too" in Admin, Settings, Outages right after the release.
 3. **A test call** with one outage listed, to hear the notice on the real line.
-4. **Timing columns.** Apply `db/baseline/20261226100000_call_centre_call_timings.sql` after checking that the version is free in `supabase_migrations.schema_migrations`, which is shared with Beverly. Calls work without it, but no timings are recorded and the "Caller waiting" card stays hidden.
+4. **Timing columns.** Apply `db/baseline/20261226120000_call_centre_call_timings.sql` after checking that the version is free in `supabase_migrations.schema_migrations`, which is shared with Beverly. Calls work without it, but no timings are recorded and the "Caller waiting" card stays hidden.
 5. **Phone menu setting.** Apply `db/baseline/20261226110000_call_centre_phone_menu.sql`, checking the version the same way. Until then the standard menu plays and saving the Phone menu setting fails.
 
 ## Built since the first audit
