@@ -64,7 +64,7 @@ export function renderAction(a: CallAction, username?: string, audio?: PromptAud
 }
 
 function render(a: CallAction, username?: string, audio?: PromptAudio): string {
-  const speak = (key: 'menu' | 'hold' | 'noAgent' | 'voicemail' | 'thanks', language?: LanguageCode): string => {
+  const speak = (key: 'menu' | 'hold' | 'waiting' | 'noAgent' | 'voicemail' | 'thanks', language?: LanguageCode): string => {
     const url = recordingFor(audio, key, language)
     return url ? `<Play url="${esc(url)}"/>` : `<Say>${esc(promptText(key))}</Say>`
   }
@@ -80,7 +80,9 @@ function render(a: CallAction, username?: string, audio?: PromptAudio): string {
       return `${XML}<Response>${a.chimeUrl ? '' : speak('hold', a.language)}<Dial phoneNumbers="${esc((a.clientNames ?? [a.clientName]).map((c) => (username ? `${username}.${c}` : c)).join(','))}" record="true"${a.callerId ? ` callerId="${esc(a.callerId)}"` : ''}${ringback(a.language, a.ringbackUrl)}/>${a.missedUrl ? `<Redirect>${esc(a.missedUrl)}</Redirect>` : ''}</Response>`
     case 'queue': {
       const music = recordingFor(audio, 'queue', a.language)
-      return `${XML}<Response>${speak('hold', a.language)}<Enqueue name="${esc(a.name)}" maxQueueTime="120"${music ? ` holdMusic="${esc(music)}"` : ''}/><Redirect>${esc(a.timeoutUrl)}</Redirect></Response>`
+      // A language with only a "hold" recording keeps hearing it, rather than English text-to-speech.
+      const said = !recordingFor(audio, 'waiting', a.language) && recordingFor(audio, 'hold', a.language) && a.language !== 'en' ? 'hold' : 'waiting'
+      return `${XML}<Response>${speak(said, a.language)}<Enqueue name="${esc(a.name)}" maxQueueTime="120"${music ? ` holdMusic="${esc(music)}"` : ''}/><Redirect>${esc(a.timeoutUrl)}</Redirect></Response>`
     }
     case 'dequeue':
       return `${XML}<Response><Dequeue name="${esc(a.name)}" phoneNumber="${esc(a.number)}"/></Response>`

@@ -17,7 +17,7 @@ export function promptAudio(base?: string, files?: string): PromptAudio | undefi
  * The recording for a prompt in the caller's language, or undefined to speak the English text.
  * At Christmas a "christmas/menu" recording, when listed, replaces the normal menu one.
  */
-export function recordingFor(audio: PromptAudio | undefined, key: 'menu' | 'hold' | 'noAgent' | 'voicemail' | 'thanks' | 'ringback' | 'queue', language?: LanguageCode, now = new Date()): string | undefined {
+export function recordingFor(audio: PromptAudio | undefined, key: 'menu' | 'hold' | 'waiting' | 'noAgent' | 'voicemail' | 'thanks' | 'ringback' | 'queue', language?: LanguageCode, now = new Date()): string | undefined {
   const seasonal = key === 'menu' && isChristmasSeason(now) && audio?.files.has('christmas/menu')
   const file = seasonal ? 'christmas/menu' : key === 'menu' ? 'menu' : `${language ?? 'en'}/${key}`
   return audio?.files.has(file) ? `${audio.base}/${file}.mp3` : undefined
@@ -29,6 +29,7 @@ export const PROMPTS = {
   menu: 'Thank you for calling Haycob Lighting Technology Limited. This call is recorded. For English, press 1. Don Hausa, danna biyu. Fun ede Yoruba, te eta. Maka asusu Igbo, pia ano. For Pidgin, press 5.',
   noChoice: 'We did not get your choice. Goodbye.',
   hold: 'Please hold while we connect you.',
+  waiting: 'All of our agents are on other calls. Please hold. If you have to hang up, we will call you back.',
   noAgent: 'All of our agents are busy. We have saved your number and will call you back shortly. Thank you for calling Haycob Lighting Technology Limited.',
   voicemail: 'All of our agents are busy. Please leave your name and message after the beep, then press the hash key. We will call you back.',
   thanks: 'Thank you. We will call you back shortly.',
