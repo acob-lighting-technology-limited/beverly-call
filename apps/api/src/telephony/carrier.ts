@@ -43,7 +43,7 @@ export type CallAction = {
   /** Played first, to tell the caller their key press was heard. */
   chimeUrl?: string
 } & (
-  | { kind: 'language_menu'; callbackUrl: string; fallbackUrl?: string }
+  | { kind: 'language_menu'; callbackUrl: string; fallbackUrl?: string; /** Spoken before the menu. */ notice?: string }
   | { kind: 'dial_agent'; clientName: string; /** Ring all of these at once; the first to answer takes the call. */ clientNames?: string[]; callerId?: string; language?: LanguageCode; missedUrl?: string; ringbackUrl?: string }
   | { kind: 'queue'; name: string; language?: LanguageCode; timeoutUrl: string }
   | { kind: 'dequeue'; number: string; name: string }

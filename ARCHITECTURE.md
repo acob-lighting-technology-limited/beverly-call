@@ -9,8 +9,8 @@ Standalone, publicly deployed call-centre portal. Beverly (the CRM and wallet mo
 | API | Node 24, Fastify 5, TypeScript, zod validation, `pg`, `jose` (session JWT). |
 | Shared | `packages/shared`: zod schemas and inferred types used by web and API. |
 | Data | Supabase Postgres, `call_centre` schema, login role `beverly_call_api` (migrations live in the Beverly repo). |
-| Telephony | Africa's Talking behind a provider adapter (not built yet). |
-| Tests | Vitest (unit and API integration), Playwright for end-to-end (not added yet). |
+| Telephony | Africa's Talking (default) or Jambonz, behind the adapter in `telephony/carrier.ts`. The Jambonz adapter has not been checked against a running server. |
+| Tests | Vitest (unit and API integration), Playwright for end-to-end. |
 | Tooling | pnpm workspaces, `vue-tsc`, `tsc --strict`. |
 
 ## Layout
@@ -48,36 +48,29 @@ Naming: `.ts` files kebab-case, components PascalCase, functions camelCase, no i
 - Web: static build (`apps/web/dist`) on Vercel; `vercel.json` sets security headers and a CSP.
 - API: runs as a Vercel Function in the same project as the web app, the way Beverly hosts its own API. `apps/api` is bundled by esbuild (`pnpm --filter @beverly-call/api build:serverless`) into `apps/api/dist/serverless.mjs`; `api/index.mjs` exports it and `vercel.json` rewrites `/api/:path*` to it, carrying the original path. The `Dockerfile` remains for hosting the API elsewhere. Health check: `GET /api/health`.
 - The browser calls `/api/*` on its own origin, so the session cookie is first-party and there is no separate API host. Allowed origin and public URL default to the deployment host (`VERCEL_PROJECT_PRODUCTION_URL` in production); set `ALLOWED_ORIGIN` to override, for example for a custom domain.
-- Scheduled jobs run through `GET /api/cron/:job` (purge, ingest, sweep, verify-audit) with `Authorization: Bearer $CRON_SECRET`. `vercel.json` schedules purge and verify-audit daily. Ingest and sweep need a per-minute caller (Vercel Pro cron, Supabase Cron or any scheduler hitting the same endpoint).
+- Scheduled jobs run through `GET /api/cron/:job` (purge, ingest, sweep, verify-audit) with `Authorization: Bearer $CRON_SECRET`. `vercel.json` schedules ingest and sweep every minute, and purge and verify-audit daily.
 - Public exposure means: strict origin check on writes, per-IP rate limits (8 logins per minute), helmet headers, no stack traces to clients, redacted logs.
 
-## Done in this version
-- All eight screens are ported; comments, settings (alert limits, call flow), retention proof, recording playback (signed URLs, audited), customer history (masked tokens) and staff names are implemented.
-- Africa's Talking voice webhook (`POST /api/webhooks/at/voice`, secret-authenticated, exempt from the browser Origin check).
-- Retention job: runs daily through `GET /api/cron/purge`. With the default `RECORDING_RETENTION_DAYS=never` it deletes nothing and only logs a run to `call_centre.retention_runs`.
-- Local development: `pnpm dev:mock` (in-memory API, sample data) plus `pnpm dev`. End-to-end tests: `pnpm e2e`.
+## What is built
 
-## Needs action outside this repo
-- Apply `supabase/migrations/20261116110000_call_centre_extensions.sql (copied into the Beverly repo, uncommitted)` in the Beverly repo (supervisor role, ticket comments, amount, settings, retention log). Until then, comments, settings and the retention panel will fail against a real database.
-- Provide `AT_WEBHOOK_SECRET` and the recordings storage key; create the `call-recordings` bucket.
-- Confirm with the Beverly team: RLS lets staff read their own `public.users` row; the field names of `/api/v1/admin/customers`, `/customers/:id/purchases` and `/staff` (all isolated in single mappers, marked TODO(debt)).
+Full design and flows: [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md).
 
-## Known debt
-- The webhook registers recordings with a placeholder storage key; an ingest worker must copy the carrier-hosted file into the bucket.
-- Inbound calls get a hold message only; real queue routing and agent dialling are not built, so `/calls/active` stays empty until calls are assigned to agents.
-- Playwright runs on installed Edge locally. CI does not run e2e yet (needs a Chromium install step).
+- **Calls:** language menu, routing by language to the longest-idle agent or to everyone at once, central desk, hold queue, voicemail, callbacks, call back instead of answering, shifts.
+- **Outage notice:** the outages an admin lists are spoken to callers before the first menu (the first three, in English). The `announceOutages` field of the `call_back` setting switches this off.
+- **Browser phone:** agents answer and place calls with the Africa's Talking WebRTC client, with pick-up detection and one-way-audio warnings. Transfers go to agents or outside numbers.
+- **Recordings:** copied from the carrier by the ingest job, only from hosts in `RECORDING_SOURCE_HOSTS`, into SharePoint (Supabase Storage as fallback). Playback is by short-lived, audited links.
+- **Desk:** cases with assignment and history, support tickets, customer profiles, contacts, bulk SMS, notifications and web push, supervisor wall, reports, QA scores and coaching prompts.
+
+## Not built
+- Supervisor listen, whisper and barge: recorded and audited only, with no audio bridge.
+- CI does not run the end-to-end tests.
+- Load test and security review.
 - Sign-in has no lockout beyond the per-IP rate limit.
-- The audit chain is verified in tests; there is no scheduled verification job yet.
 
-## Current status (supersedes the older "Done" and "Known debt" lists above)
-
-Full design, flows and roadmap: [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md).
-
-- **Built and tested:** all API domains, jobs (ingest, sweep, purge, verify-audit), real-Postgres integration tests (48), web unit tests (10), Playwright e2e (8), all eight screens, notifications (real events only), settings, search, handover, replies, KPI trend modals, card and table views.
-- **Run locally:** `pnpm dev:mock` (API on in-memory Postgres with the real migrations) and `pnpm dev`. Tests: `pnpm test`, `pnpm e2e`, `pnpm typecheck`.
-- **Needs outside inputs (Phase 5):** apply the Beverly migration; carrier secrets; verify Africa's Talking on the sandbox (IVR, dial, SMS, WebRTC token, conferencing); confirm Beverly field names and RLS; supervisor role assignment; `call-recordings` bucket.
-- **Not built:** browser softphone binding to the carrier SDK; supervisor media bridge (listen, whisper, barge are recorded and audited only); CI e2e step; load test and security review.
-- **Run jobs:** `pnpm --filter @beverly-call/api job <purge|ingest|sweep|verify-audit>` on a scheduler (ingest and sweep every minute, purge and verify-audit daily).
+## Operations
+- Local: `pnpm dev:mock` (in-memory Postgres with the baseline migrations) and `pnpm dev`. Checks: `pnpm typecheck`, `pnpm test`, `pnpm e2e`.
+- Database changes live in `db/baseline/` and are applied to the shared Beverly project by hand.
+- A job can also be run by hand: `pnpm --filter @beverly-call/api job <purge|ingest|sweep|verify-audit>`.
 
 ## Web design system (layers)
 `apps/web/src/styles/`: `tokens.css` (colour ramps, palettes, light/dark) < `design-tokens.css` (spacing, radius, type, elevation, motion, z-index, focus ring, semantic colour aliases such as `--surface`, `--text`, `--accent`) < `app.css` (components). New styles read the semantic layer, not raw colours or pixel literals. The glass surface is driven by `--gl-*` variables; the solid fallbacks (no backdrop-filter, reduced transparency, more contrast, forced colours, high-contrast setting) only override those variables.

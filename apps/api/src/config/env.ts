@@ -67,6 +67,8 @@ const envSchema = z.object({
   /** Bearer secret for GET /api/cron/:job (Vercel Cron sends it automatically when this is set as a project env var). 16+ chars. Cron endpoints are refused when unset. */
   CRON_SECRET: z.string().min(16).optional(),
   /** How long recordings are kept: 'never' (default, recordings are kept forever and the purge job deletes nothing) or a number of days. Parsed to null when never. */
+  /** Hosts a carrier recording may be copied from, comma separated. Each also allows its subdomains. */
+  RECORDING_SOURCE_HOSTS: z.string().default('africastalking.com').transform((v) => v.split(',').map((h) => h.trim().toLowerCase()).filter(Boolean)),
   RECORDING_RETENTION_DAYS: z.union([z.literal('never'), z.coerce.number().int().min(1).max(3650)]).default('never').transform((v) => (v === 'never' ? null : v)),
 })
 export type Env = z.infer<typeof envSchema>

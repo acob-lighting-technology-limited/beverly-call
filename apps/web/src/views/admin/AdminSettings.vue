@@ -25,8 +25,9 @@ const repliesRes = useResource(() => api<string[]>('/admin/settings/saved_replie
 const callBackRes = useResource(() => api<CallBack>('/admin/settings/call_back'))
 const callBack = ref<CallBackMode>('off')
 const central = ref<string[]>([])
+const tellCallers = ref(true)
 const ring = ref<RingSettings>({ ...DEFAULT_RING })
-watch(() => callBackRes.data.value, (v) => { if (v) { callBack.value = v.mode; central.value = [...v.central]; ring.value = { ...(v.ring ?? DEFAULT_RING) } } }, { immediate: true })
+watch(() => callBackRes.data.value, (v) => { if (v) { callBack.value = v.mode; central.value = [...v.central]; ring.value = { ...(v.ring ?? DEFAULT_RING) }; tellCallers.value = v.announceOutages ?? true } }, { immediate: true })
 const staffRes = useResource(() => api<StaffUser[]>('/admin/users'))
 const staff = computed(() => (staffRes.data.value ?? []).filter((u) => u.active).sort((a, b) => a.name.localeCompare(b.name)))
 const CALL_BACK_OPTIONS: { id: CallBackMode; label: string; hint: string }[] = [
@@ -34,7 +35,7 @@ const CALL_BACK_OPTIONS: { id: CallBackMode; label: string; hint: string }[] = [
   { id: 'no_agent', label: 'When no agent is free', hint: 'The call is not answered and goes to Callbacks.' },
   { id: 'always', label: 'Always', hint: 'No call is answered. Every caller goes to Callbacks.' },
 ]
-const saveCallBack = (): Promise<void> => save('call_back', { mode: callBack.value, central: central.value, ring: ring.value }, 'Call handling')
+const saveCallBack = (): Promise<void> => save('call_back', { mode: callBack.value, central: central.value, ring: ring.value, announceOutages: tellCallers.value }, 'Call handling')
 async function toggleMember(id: string, on: boolean): Promise<void> {
   ring.value.members = on ? [...new Set([...ring.value.members, id])] : ring.value.members.filter((x) => x !== id)
   await saveCallBack()
@@ -82,7 +83,7 @@ const rows = computed<Row[]>(() => [
   { id: 'ring', group: 'Calls', icon: 'bell', title: 'Who a call rings', summary: ring.value.mode === 'all' ? 'Everyone at once' : 'One agent at a time', words: 'ring all everyone first to answer break away language group' },
   { id: 'central', group: 'Calls', icon: 'users', title: 'Central desk', summary: central.value.length ? central.value.map(staffName).join(', ') : 'Nobody chosen', words: 'receptionist front desk break away always ring first' },
   { id: 'limits', group: 'Team and alerts', icon: 'bell', title: 'Alert limits', summary: limits.value ? `${limits.value.longestWaitSeconds}s wait, ${limits.value.abandonRatePct}% abandon, ${limits.value.creditDays} days credit` : 'Loading', words: 'wait abandon credit warning threshold' },
-  { id: 'outages', group: 'Team and alerts', icon: 'alert', title: 'Outages shown to agents', summary: outages.value.length ? `${outages.value.length} active` : 'None active', words: 'power area message' },
+  { id: 'outages', group: 'Team and alerts', icon: 'alert', title: 'Outages', summary: outages.value.length ? `${outages.value.length} active` : 'None active', words: 'power area message notice callers agents announcement' },
   { id: 'replies', group: 'Team and alerts', icon: 'note', title: 'Saved replies', summary: `${replies.value.length} ${replies.value.length === 1 ? 'reply' : 'replies'}`, words: 'canned messages template text' },
 ])
 const query = ref('')
@@ -159,6 +160,8 @@ const toggle = (id: string): void => { openId.value = openId.value === id && !wi
           </template>
 
           <template v-else-if="r.id === 'outages'">
+            <p class="adm-sub">Agents see these on calls from the area.</p>
+            <label class="adm-pick"><input v-model="tellCallers" type="checkbox" :disabled="!canEdit || !callBackRes.data.value" @change="saveCallBack" /><span>Tell callers too<small>Every caller hears the first three, in English, before the menu. Write them as you would say them to a customer.</small></span></label>
             <div v-for="(o, i) in outages" :key="i" class="adm-outage">
               <input v-model="o.area" placeholder="Area" aria-label="Outage area" :disabled="!canEdit" maxlength="80" /><input v-model="o.message" placeholder="Message" aria-label="Outage message" :disabled="!canEdit" maxlength="200" />
               <input v-model="o.until" placeholder="Until" aria-label="Back by" :disabled="!canEdit" maxlength="40" /><button v-if="canEdit" class="st-x" :aria-label="`Remove outage ${i + 1}`" @click="outages.splice(i, 1)"><Icon name="x" /></button></div>

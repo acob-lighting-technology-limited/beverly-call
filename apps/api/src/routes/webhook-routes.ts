@@ -1,12 +1,12 @@
 import type { FastifyPluginAsync } from 'fastify'
-import { CALL_ALERT, callBackSchema, DEFAULT_CALL_BACK, type CallBack } from '@beverly-call/shared'
+import { CALL_ALERT, callBackSchema, DEFAULT_CALL_BACK, outagesSchema, type CallBack } from '@beverly-call/shared'
 import type { AppDeps } from '../app.js'
 import { parseRating, type CallAction, type CallEvent } from '../telephony/carrier.js'
 import { createCarrier, webhookSecret } from '../telephony/index.js'
 import { toE164 } from '../telephony/provider.js'
 import { phoneTail } from '../beverly/beverly-api.js'
 import { callerLabel } from '../beverly/caller-names.js'
-import { LANGUAGE_DIGITS } from '../routing/ivr.js'
+import { LANGUAGE_DIGITS, outageNotice } from '../routing/ivr.js'
 import { pickAgent, pickCentral, pickEveryone, type Candidate } from '../routing/pick-agent.js'
 import { agentsOnShift } from '../shifts/store.js'
 import { notify, webPushSender } from '../notify/notify.js'
@@ -71,6 +71,14 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     const s = await pool.query<{ value: unknown }>(`select value from call_centre.settings where key = 'call_back'`)
     const parsed = callBackSchema.safeParse(s.rows[0]?.value)
     return parsed.success ? parsed.data : { ...DEFAULT_CALL_BACK }
+  }
+
+  /** The admin's listed outages, to tell a caller before the menu. Nothing when the notice is switched off. */
+  async function spokenOutages(): Promise<string | undefined> {
+    if (!(await handling()).announceOutages) return undefined
+    const r = await pool.query<{ value: unknown }>(`select value from call_centre.settings where key = 'outages'`)
+    const outages = outagesSchema.safeParse(r.rows[0]?.value)
+    return outages.success ? outageNotice(outages.data) : undefined
   }
 
   /**
@@ -144,7 +152,8 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     if (call.queue === 'ivr' && !lang) {
       // Both addresses count the try: a timeout may come back through either, and must still end in a connection.
       const next = `${menuUrl()}&nokey=${noKey + 1}`
-      return { kind: 'language_menu', callbackUrl: next, fallbackUrl: next }
+      // Said on the first menu only: a caller who pressed nothing has already heard it.
+      return { kind: 'language_menu', callbackUrl: next, fallbackUrl: next, notice: noKey ? undefined : await spokenOutages() }
     }
     if (lang && call.queue === 'ivr') await pool.query(`update call_centre.calls set language = $2, queue = 'general' where id = $1`, [call.id, lang])
     if (call.agent_crm_id) return NOTHING           // already routed: duplicate event

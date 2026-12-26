@@ -50,6 +50,7 @@ export function renderAction(a: CallAction, ev: CallEvent, agentDomain: string |
     case 'language_menu':
       if (ev.gatherTimedOut) return [{ verb: 'say', text: PROMPTS.noChoice }, { verb: 'hangup' }]
       return [
+        ...(a.notice ? [{ verb: 'say', text: a.notice }] : []),
         { verb: 'gather', input: ['digits'], numDigits: 1, timeout: 10, actionHook: a.callbackUrl, ...(menu ? { play: { url: menu } } : { say: { text: promptText('menu') } }) },
         { verb: 'say', text: PROMPTS.noChoice }, { verb: 'hangup' },
       ]

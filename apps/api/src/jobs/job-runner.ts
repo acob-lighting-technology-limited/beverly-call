@@ -31,7 +31,7 @@ export async function runJob(job: JobName, { env, pool, storage, push }: JobDeps
     return { exitCode: r.failed ? 1 : 0, result: { job, ...r } }
   }
   if (job === 'ingest') {
-    const r = await ingestRecordings(pool, storage ?? recordingStorage(env))
+    const r = await ingestRecordings(pool, storage ?? recordingStorage(env), fetch, 25, env.RECORDING_SOURCE_HOSTS)
     return { exitCode: r.failed ? 1 : 0, result: { job, ...r } }
   }
   if (job === 'sweep') {

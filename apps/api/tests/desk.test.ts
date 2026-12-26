@@ -322,7 +322,7 @@ describe('wall, reports and metrics', () => {
     const id = (await h.get('/api/recordings', sup)).json[0].id as string
     expect((await h.get('/api/recordings', a)).status).toBe(403)
     expect((await h.get(`/api/recordings/${id}/url`, sup)).status).toBe(409)       // not yet saved
-    await ingestRecordings(h.pool, h.fakes.storage, (async () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'audio/mpeg' } })) as never)
+    await ingestRecordings(h.pool, h.fakes.storage, (async () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'audio/mpeg' } })) as never, 25, ['rec.test'])
     expect(h.fakes.storage.uploaded).toEqual(['calls/R.mp3'])
     expect((await h.get(`/api/recordings/${id}/url`, sup)).json.url).toBe('https://signed.test/call-recordings/calls/R.mp3')
     expect((await h.send('POST', `/api/recordings/${id}/hold`, sup, { hold: true })).status).toBe(204)

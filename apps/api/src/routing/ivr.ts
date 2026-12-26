@@ -1,4 +1,4 @@
-import type { LanguageCode } from '@beverly-call/shared'
+import type { LanguageCode, Outage } from '@beverly-call/shared'
 
 /** Digit -> language for the IVR language menu. Matches the prototype call flow: EN HA YO IG PCM. */
 export const LANGUAGE_DIGITS: Record<string, LanguageCode> = { '1': 'en', '2': 'ha', '3': 'yo', '4': 'ig', '5': 'pcm' }
@@ -33,6 +33,17 @@ export const PROMPTS = {
   voicemail: 'All of our agents are busy. Please leave your name and message after the beep, then press the hash key. We will call you back.',
   thanks: 'Thank you. We will call you back shortly.',
 } as const
+
+/** More than this and the caller is kept from the menu too long. */
+const MAX_SPOKEN_OUTAGES = 3
+
+/** What a caller is told about the listed outages, or undefined when there are none. */
+export function outageNotice(outages: readonly Outage[]): string | undefined {
+  const sentence = (s: string): string => s.trim().replace(/[.!?]+$/, '')
+  const parts = outages.slice(0, MAX_SPOKEN_OUTAGES).map((o) =>
+    `Service notice for ${sentence(o.area)}: ${sentence(o.message)}.${sentence(o.until) ? ` Expected until ${sentence(o.until)}.` : ''}`)
+  return parts.length ? parts.join(' ') : undefined
+}
 
 const lagos = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Lagos', month: 'numeric', day: 'numeric' })
 
