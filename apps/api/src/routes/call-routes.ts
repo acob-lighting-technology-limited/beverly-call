@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify'
+import { stamp } from '../analytics/timings.js'
 import { customerByNumber } from '../beverly/by-number.js'
 import { CALL_ALERT, outagesSchema, transferSchema, noteSchema, wrapUpSchema, languageSchema, dialSchema, phoneReportSchema, type PendingWrapUp, type WaitingCallers, type ActiveCall, type CallNote, type PlacedCall } from '@beverly-call/shared'
 import type { AppDeps } from '../app.js'
@@ -59,6 +60,7 @@ export const callRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): F
        returning id`, [me])
     if (!r.rows[0]) return reply.code(409).send({ error: 'No caller is waiting, or you are already on a call.' })
     await pool.query(`update call_centre.agent_presence set status = 'busy' where agent_crm_id = $1`, [me])
+    await stamp(pool, r.rows[0].id, 'queue_left_at')
     await auditAs(pool, req, 'call.take_waiting', 'call', r.rows[0].id)
     return { callId: r.rows[0].id, phone: env.AT_VIRTUAL_NUMBER }
   })
@@ -107,6 +109,9 @@ export const callRoutes = ({ env, pool, fetchImpl, provider, push }: AppDeps): F
       await pool.query(`update call_centre.agent_presence set status = 'busy', idle_since = now() where agent_crm_id = $1`, [me])
       await auditAs(pool, req, 'call.answer', 'call', r.rows[0].id)
     }
+    // The browser claims every incoming call as its line opens, so this is the real pick-up.
+    const mine = await pool.query<{ id: string }>(`select id from call_centre.calls where agent_crm_id = $1 and direction = 'inbound' and ended_at is null order by started_at desc limit 1`, [me])
+    if (mine.rows[0]) await stamp(pool, mine.rows[0].id, 'connected_at')
     return reply.code(204).send()
   })
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { LANGUAGE_NAMES, type QaSample, type Report, type ReportExtras, type ReportRange } from '@beverly-call/shared'
+import { LANGUAGE_NAMES, type QaSample, type Report, type ReportExtras, type ReportRange, type StageTime, type Timings } from '@beverly-call/shared'
 import Icon from '@/components/Icon.vue'
 import KpiTile from '@/components/KpiTile.vue'
 import Modal from '@/components/Modal.vue'
@@ -19,8 +19,10 @@ const toast = useToast()
 const range = ref<ReportRange>('7')
 const rep = useResource(() => api<Report>(`/reports?range=${range.value}`))
 const extras = useResource(() => api<ReportExtras>(`/reports/extras?range=${range.value}`))
+const timings = useResource(() => api<Timings>(`/reports/timings?range=${range.value}`))
+const took = (t: StageTime): string => (t.avgSeconds === null ? 'No data yet' : `${t.avgSeconds}s average, ${t.calls} ${t.calls === 1 ? 'call' : 'calls'}`)
 const qa = useResource(() => api<QaSample>('/qa/sample'))
-watch(range, () => { void rep.reload(); void extras.reload() })
+watch(range, () => { void rep.reload(); void extras.reload(); void timings.reload() })
 
 const label = computed(() => ({ '1': 'Calls today', '7': 'Calls, 7 days', '30': 'Calls, 30 days' })[range.value])
 const handle = computed(() => { const s = rep.data.value?.avgHandleSeconds ?? 0; return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` })
@@ -87,6 +89,11 @@ async function saveScore(): Promise<void> {
           <Donut v-if="extras.data.value.languages.length" :segments="extras.data.value.languages.map((l, i) => ({ label: LANGUAGE_NAMES[l.language], value: l.count, color: ['var(--accent)', 'var(--t1)', 'var(--t2)', 'var(--st-break)', 'var(--st-away)'][i % 5]! }))" :center="String(extras.data.value.languages.reduce((n, l) => n + l.count, 0))" sub="calls" />
           <EmptyState v-else compact icon="globe" title="No calls" hint="The language mix appears when calls come in." /></div>
       </template>
+      <div v-if="timings.data.value?.available" class="c s6 w2"><div class="hd"><Icon name="clock" /><b>Caller waiting</b></div>
+        <div class="row"><span>In the menu</span><span>{{ took(timings.data.value.menu) }}</span></div>
+        <div class="row"><span>On hold</span><span>{{ took(timings.data.value.hold) }}</span></div>
+        <div class="row"><span>Ringing before pick-up</span><span>{{ took(timings.data.value.ringing) }}</span></div>
+        <div class="row"><span>Left hold without an agent</span><span>{{ timings.data.value.leftHoldWithoutAgent }}</span></div></div>
       <div class="c s6 w2"><div class="hd"><Icon name="check" /><b>QA sample</b></div>
         <StateBanner :loading="qa.loading.value" :error="qa.error.value" what="the QA sample" />
         <div v-for="s in qa.data.value ?? []" :key="s.callId" class="row"><span>{{ shortDate(s.at) }} {{ s.agentId.slice(0, 8) }}</span>

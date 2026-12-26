@@ -1,13 +1,14 @@
 import { callerNames } from '../beverly/caller-names.js'
 import { phoneTail } from '../beverly/beverly-api.js'
 import type { FastifyPluginAsync } from 'fastify'
-import { DEFAULT_ALERT_LIMITS, alertLimitsSchema, auditQuerySchema, type AuditPage, type DataCheck, metricKeySchema, metricPeriodSchema, reportRangeSchema, type LanguageCode, type Metric, type Recording, type Report, type ReportExtras, type WallSnapshot } from '@beverly-call/shared'
+import { DEFAULT_ALERT_LIMITS, alertLimitsSchema, auditQuerySchema, type AuditPage, type DataCheck, metricKeySchema, metricPeriodSchema, reportRangeSchema, type LanguageCode, type Metric, type Recording, type Report, type ReportExtras, type Timings, type WallSnapshot } from '@beverly-call/shared'
 import type { AppDeps } from '../app.js'
 import { requireRole } from '../auth/guards.js'
 import { auditAs } from '../audit/audit-request.js'
 import { staffNames } from '../beverly/staff-directory.js'
 import { TZ } from '../time.js'
 import { KPI_SQL, KPI_SQL_C, bucketGrid, change, metricValue, pct, toKpis, windowSql, type Days, type KpiRow } from '../analytics/windows.js'
+import { isMissingColumn } from '../analytics/timings.js'
 import { LINE_CLOSED } from '../telephony/carrier.js'
 import { StorageUnavailable } from '../storage/recording-storage.js'
 import { recordingStorage } from '../storage/index.js'
@@ -127,6 +128,27 @@ export const monitorRoutes = ({ env, pool, fetchImpl, storage }: AppDeps): Fasti
       firstCallResolvedPct: pct(k.resolved, k.answered) ?? 0,
       buckets: buckets.rows.map((x) => ({ label: x.label, calls: Number(x.n) })),
       topIssues: issues.rows.map((i) => ({ issue: i.category.replaceAll('_', ' '), count: Number(i.n) })),
+    }
+  })
+
+  /** How long incoming callers spent in the menu, on hold and ringing. */
+  app.get<{ Querystring: { range?: string } }>('/reports/timings', { preHandler: lead }, async (req, reply): Promise<Timings | void> => {
+    const range = reportRangeSchema.safeParse(req.query.range ?? '7')
+    if (!range.success) return reply.code(400).send({ error: 'range must be 1, 7 or 30' })
+    const w = windowSql(Number(range.data) as Days)
+    const stage = (from: string, to: string): string => `count(${to} - ${from}) ${to}_n, round(avg(extract(epoch from ${to} - ${from}))) ${to}_avg`
+    try {
+      const r = await pool.query<Record<string, string | null>>(
+        `select ${stage('started_at', 'menu_done_at')}, ${stage('queued_at', 'queue_left_at')}, ${stage('rang_at', 'connected_at')},
+                count(queue_left_at) filter (where agent_crm_id is null) no_agent
+         from call_centre.calls where direction = 'inbound' and started_at >= ${w.from} and started_at < ${w.to}`)
+      const x = r.rows[0]!
+      const of = (k: string) => ({ calls: Number(x[`${k}_n`] ?? 0), avgSeconds: x[`${k}_avg`] === null ? null : Number(x[`${k}_avg`]) })
+      return { available: true, menu: of('menu_done_at'), hold: of('queue_left_at'), ringing: of('connected_at'), leftHoldWithoutAgent: Number(x.no_agent ?? 0) }
+    } catch (e) {
+      if (!isMissingColumn(e)) throw e
+      const none = { calls: 0, avgSeconds: null }
+      return { available: false, menu: none, hold: none, ringing: none, leftHoldWithoutAgent: 0 }
     }
   })
 

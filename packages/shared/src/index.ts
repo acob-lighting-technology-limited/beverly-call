@@ -85,6 +85,9 @@ export type Recording = z.infer<typeof recordingSchema>
 
 export const reportRangeSchema = z.enum(['1', '7', '30'])
 export type ReportRange = z.infer<typeof reportRangeSchema>
+/** `available` is false until the timing columns have been added to the database. */
+export interface StageTime { calls: number; avgSeconds: number | null }
+export interface Timings { available: boolean; menu: StageTime; hold: StageTime; ringing: StageTime; leftHoldWithoutAgent: number }
 export const reportSchema = z.object({
   calls: z.number().int(), avgHandleSeconds: z.number().int(), firstCallResolvedPct: z.number().int(),
   buckets: z.array(z.object({ label: z.string(), calls: z.number().int() })),

@@ -6,6 +6,7 @@ import { createCarrier, webhookSecret } from '../telephony/index.js'
 import { toE164 } from '../telephony/provider.js'
 import { phoneTail } from '../beverly/beverly-api.js'
 import { callerLabel } from '../beverly/caller-names.js'
+import { stamp } from '../analytics/timings.js'
 import { LANGUAGE_DIGITS, outageNotice } from '../routing/ivr.js'
 import { pickAgent, pickCentral, pickEveryone, type Candidate } from '../routing/pick-agent.js'
 import { agentsOnShift } from '../shifts/store.js'
@@ -53,6 +54,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
   /** Nobody can take the call: record a callback, then take a message where the carrier can. */
   async function noAgent(ev: CallEvent, call: CallRow, language: Lang): Promise<CallAction> {
     await addCallback(call, ev.callerNumber, language, 'No agent available')
+    await stamp(pool, call.id, 'queue_left_at')
     await pool.query(`update call_centre.calls set queue = 'general', disposition = 'no_agent', ended_at = coalesce(ended_at, now()) where id = $1`, [call.id])
     await notify(pool, send, { category: 'cb', tone: 'ye', title: 'Callback created: no agent was free', body: await callerLabel(env, pool, ev.callerNumber), link: '/cb' })
     return wh.canHold ? { kind: 'voicemail', callbackUrl: url('voicemail=1'), language } : { kind: 'no_agent', language }
@@ -156,6 +158,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
       return { kind: 'language_menu', callbackUrl: next, fallbackUrl: next, notice: noKey ? undefined : await spokenOutages() }
     }
     if (lang && call.queue === 'ivr') await pool.query(`update call_centre.calls set language = $2, queue = 'general' where id = $1`, [call.id, lang])
+    if (lang && call.queue === 'ivr') await stamp(pool, call.id, 'menu_done_at')
     if (call.agent_crm_id) return NOTHING           // already routed: duplicate event
     if (call.queue === 'waiting' || call.queue === 'dequeue') return NOTHING   // already on hold
     if (call.queue === 'ringing') return NOTHING   // already ringing everyone
@@ -169,6 +172,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
       // Nobody is marked busy: whoever answers claims the call from their browser (POST /calls/claim).
       if (all.length) {
         await pool.query(`update call_centre.calls set queue = 'ringing', language = $2 where id = $1`, [call.id, language])
+        await stamp(pool, call.id, 'rang_at')
         const body = await callerLabel(env, pool, ev.callerNumber)
         await Promise.all(all.map((a) => notify(pool, send, { userId: a.agentId, category: 'sys', tone: 'ok', title: CALL_ALERT.incoming, body, link: '/call', urgent: true })))
         return { kind: 'dial_agent', clientName: all[0]!.clientName, clientNames: all.map((a) => a.clientName), callerId: env.AT_VIRTUAL_NUMBER, language,
@@ -184,6 +188,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
         && pickAgent(working.map((c) => (c.status === 'busy' || c.status === 'acw' ? { ...c, status: 'available' } : c)), language, Date.now())
       if (soon && !tried.length) {
         await pool.query(`update call_centre.calls set queue = 'waiting', language = $2 where id = $1`, [call.id, language])
+        await stamp(pool, call.id, 'queued_at')
         await notify(pool, send, { category: 'sys', tone: 'ye', title: 'A caller is waiting', body: await callerLabel(env, pool, ev.callerNumber), link: '/call' })
         return { kind: 'queue', name: language, language, timeoutUrl: url('queued=timeout') }
       }
@@ -193,6 +198,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     const claim = await pool.query(`update call_centre.agent_presence set status = 'busy' where agent_crm_id = $1 and status = any($2::text[])`, [agent.agentId, desk ? ['available', 'break', 'away'] : ['available']])
     if (!claim.rowCount) return route(ev, { ...call, agent_crm_id: null }, noKey, tried)
     await pool.query('update call_centre.calls set agent_crm_id = $2, answered_at = now() where id = $1', [call.id, agent.agentId])
+    await stamp(pool, call.id, 'rang_at')
     await notify(pool, send, { userId: agent.agentId, category: 'sys', tone: 'ok', title: CALL_ALERT.incoming, body: await callerLabel(env, pool, ev.callerNumber), link: '/call', urgent: true })
     const missedUrl = wh.canHold ? url(`missed=${encodeURIComponent(agent.agentId)}&tried=${encodeURIComponent([...tried, agent.agentId].join(','))}`) : undefined
     return { kind: 'dial_agent', clientName: agent.clientName, callerId: env.AT_VIRTUAL_NUMBER, language, missedUrl,
@@ -296,6 +302,7 @@ export const webhookRoutes = ({ env, pool, push, fetchImpl }: AppDeps): FastifyP
     // A caller who hung up while on hold still gets called back.
     if (call.queue === 'waiting') {
       await addCallback(call, ev.callerNumber, call.language, 'Hung up while waiting')
+      await stamp(pool, call.id, 'queue_left_at')
       await pool.query(`update call_centre.calls set queue = 'general', disposition = 'no_agent' where id = $1`, [call.id])
     }
     // Rang everyone and ended with nobody claiming it.
