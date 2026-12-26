@@ -11,7 +11,7 @@ const props = defineProps<{ open: boolean; contact?: Contact | null; phone?: str
 const emit = defineEmits<{ close: []; saved: [Contact] }>()
 const toast = useToast()
 
-const blank = () => ({ name: '', phone: '', organisation: '', note: '', categories: [] as string[], stationId: '', smsOptOut: false })
+const blank = () => ({ name: '', phone: '', organisation: '', note: '', categories: [] as string[], stationId: '', smsOptOut: false, smsMarketingOptIn: false })
 const form = ref(blank())
 /** The saved contact being changed. A new number that turns out to be saved already becomes an edit of it. */
 const editing = ref<Contact | null>(null)
@@ -22,7 +22,7 @@ const byStation = computed(() => (groups.value?.categories ?? []).some((c) => c.
 
 function fill(c: Contact): void {
   editing.value = c
-  form.value = { name: c.name, phone: c.phone, organisation: c.organisation ?? '', note: c.note ?? '', categories: [...c.categories], stationId: c.stationId ?? '', smsOptOut: c.smsOptOut }
+  form.value = { name: c.name, phone: c.phone, organisation: c.organisation ?? '', note: c.note ?? '', categories: [...c.categories], stationId: c.stationId ?? '', smsOptOut: c.smsOptOut, smsMarketingOptIn: c.smsMarketingOptIn }
 }
 
 watch(() => props.open, async (on) => {
@@ -84,6 +84,7 @@ async function save(): Promise<void> {
     </label>
 
     <label class="fl">Note<textarea v-model="form.note" rows="2" maxlength="500"></textarea></label>
+    <label class="sw"><span>They agreed to receive marketing texts</span><input v-model="form.smsMarketingOptIn" type="checkbox" /></label>
     <label class="sw"><span>Do not send bulk SMS to this contact</span><input v-model="form.smsOptOut" type="checkbox" /></label>
     <template #footer><button @click="emit('close')">Cancel</button><button class="y" :disabled="saving || !form.name.trim() || !form.phone.trim()" @click="save">Save</button></template>
   </Modal>

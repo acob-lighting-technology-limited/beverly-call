@@ -16,25 +16,25 @@ const notReady = (reply: FastifyReply, e: unknown): FastifyReply => {
   return reply.code(503).send({ error: 'Contacts are waiting for a database update.' })
 }
 
-interface Row { id: string; name: string; phone: string; organisation: string | null; note: string | null; categories: string[]; station_id: string | null; sms_opt_out: boolean; updated_at: Date; calls?: string; last_call_at?: Date | null }
-const COLS = 'id, name, phone, organisation, note, categories, station_id, sms_opt_out, updated_at'
+interface Row { id: string; name: string; phone: string; organisation: string | null; note: string | null; categories: string[]; station_id: string | null; sms_opt_out: boolean; sms_marketing_opt_in: boolean; updated_at: Date; calls?: string; last_call_at?: Date | null }
+const COLS = 'id, name, phone, organisation, note, categories, station_id, sms_opt_out, sms_marketing_opt_in, updated_at'
 const toContact = (x: Row): Contact => ({
   id: x.id, name: x.name, phone: x.phone, organisation: x.organisation, note: x.note,
-  categories: x.categories, stationId: x.station_id, smsOptOut: x.sms_opt_out,
+  categories: x.categories, stationId: x.station_id, smsOptOut: x.sms_opt_out, smsMarketingOptIn: x.sms_marketing_opt_in,
   updatedAt: x.updated_at.toISOString(), calls: Number(x.calls ?? 0), lastCallAt: x.last_call_at ? x.last_call_at.toISOString() : null,
 })
 const isId = (s: string): boolean => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)
 
-interface Clean { name: string; phone: string; tail: string; organisation: string | null; note: string | null; categories: string[]; stationId: string | null; smsOptOut: boolean }
+interface Clean { name: string; phone: string; tail: string; organisation: string | null; note: string | null; categories: string[]; stationId: string | null; smsOptOut: boolean; smsMarketingOptIn: boolean | null }
 /** A name and a number that could be dialled: digits with the usual punctuation, at least seven of them. */
 function readContact(body: unknown): Clean | null {
   const parsed = contactSchema.safeParse(body)
   if (!parsed.success) return null
-  const { name, phone, organisation, note, categories, stationId, smsOptOut } = parsed.data
+  const { name, phone, organisation, note, categories, stationId, smsOptOut, smsMarketingOptIn } = parsed.data
   if (!/^\+?[\d\s()./-]+$/.test(phone) || phone.replace(/\D/g, '').length < 7) return null
-  return { name, phone: toE164(phone), tail: phoneTail(phone), organisation: organisation || null, note: note || null, categories: [...new Set(categories)], stationId: stationId?.toUpperCase() || null, smsOptOut }
+  return { name, phone: toE164(phone), tail: phoneTail(phone), organisation: organisation || null, note: note || null, categories: [...new Set(categories)], stationId: stationId?.toUpperCase() || null, smsOptOut, smsMarketingOptIn: smsMarketingOptIn ?? null }
 }
-const values = (c: Clean): unknown[] => [c.name, c.phone, c.tail, c.organisation, c.note, c.categories, c.stationId, c.smsOptOut]
+const values = (c: Clean): unknown[] => [c.name, c.phone, c.tail, c.organisation, c.note, c.categories, c.stationId, c.smsOptOut, c.smsMarketingOptIn]
 const INVALID = 'Enter a name and a phone number'
 
 /** One shared contact book for the whole company, and calling any Nigerian number from it. */
@@ -45,7 +45,7 @@ export const contactRoutes = ({ env, pool, fetchImpl }: AppDeps): FastifyPluginA
 
   /** Each contact with how many calls there have been with them. Agents count only the calls they may see. */
   const withCalls = (isLead: number, me: number): string =>
-    `select k.id, k.name, k.phone, k.organisation, k.note, k.categories, k.station_id, k.sms_opt_out, k.updated_at, h.calls, h.last_call_at from call_centre.contacts k
+    `select k.id, k.name, k.phone, k.organisation, k.note, k.categories, k.station_id, k.sms_opt_out, k.sms_marketing_opt_in, k.updated_at, h.calls, h.last_call_at from call_centre.contacts k
      left join lateral (select count(*) as calls, max(c.started_at) as last_call_at from call_centre.calls c
        where ${SQL_TAIL('c.caller_number')} = k.phone_tail and ($${isLead}::boolean or c.agent_crm_id = $${me} or c.agent_crm_id is null)) h on true`
 
@@ -145,7 +145,8 @@ export const contactRoutes = ({ env, pool, fetchImpl }: AppDeps): FastifyPluginA
     } catch (e) { return notReady(reply, e) }
   })
 
-  const INSERT = `insert into call_centre.contacts (name, phone, phone_tail, organisation, note, categories, station_id, sms_opt_out, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`
+  const INSERT = `insert into call_centre.contacts (name, phone, phone_tail, organisation, note, categories, station_id, sms_opt_out, sms_marketing_opt_in, sms_opt_in_at, created_by)
+    values ($1,$2,$3,$4,$5,$6,$7,$8,coalesce($9::boolean,false),case when $9::boolean then now() end,$10)`
 
   /** Saving a number that is already in the book updates it, so one number never has two names. */
   app.post('/contacts', { preHandler: staff }, async (req, reply) => {
@@ -154,7 +155,9 @@ export const contactRoutes = ({ env, pool, fetchImpl }: AppDeps): FastifyPluginA
     try {
       const r = await pool.query<Row>(
         `${INSERT} on conflict (phone_tail) do update set name = excluded.name, phone = excluded.phone, organisation = excluded.organisation, note = excluded.note,
-           categories = excluded.categories, station_id = excluded.station_id, sms_opt_out = excluded.sms_opt_out, updated_at = now()
+           categories = excluded.categories, station_id = excluded.station_id, sms_opt_out = excluded.sms_opt_out, updated_at = now(),
+           sms_marketing_opt_in = coalesce($9::boolean, contacts.sms_marketing_opt_in),
+           sms_opt_in_at = case when coalesce($9::boolean, contacts.sms_marketing_opt_in) then coalesce(contacts.sms_opt_in_at, now()) end
          returning ${COLS}`, [...values(c), req.session!.user.id])
       await auditAs(pool, req, 'contact.save', 'contact', r.rows[0]!.id)
       return reply.code(201).send(toContact(r.rows[0]!))
@@ -172,7 +175,11 @@ export const contactRoutes = ({ env, pool, fetchImpl }: AppDeps): FastifyPluginA
         if (!c) { result.invalid++; continue }
         const r = await pool.query(`${INSERT} on conflict (phone_tail) do nothing returning id`, [...values(c), req.session!.user.id])
         if (r.rows.length) result.added++
-        else result.existing++
+        else {
+          result.existing++
+          // A sheet can record consent for people already saved. It never takes consent away.
+          if (c.smsMarketingOptIn) await pool.query('update call_centre.contacts set sms_marketing_opt_in = true, sms_opt_in_at = coalesce(sms_opt_in_at, now()), updated_at = now() where phone_tail = $1 and not sms_marketing_opt_in', [c.tail])
+        }
       }
       await auditAs(pool, req, 'contact.import', 'contact', 'import', { ...result })
       return result
@@ -188,7 +195,9 @@ export const contactRoutes = ({ env, pool, fetchImpl }: AppDeps): FastifyPluginA
       const taken = await pool.query<{ name: string }>('select name from call_centre.contacts where phone_tail = $1 and id <> $2', [c.tail, req.params.id])
       if (taken.rows[0]) return reply.code(409).send({ error: `That number is already saved as ${taken.rows[0].name}.` })
       const r = await pool.query<Row>(
-        `update call_centre.contacts set name = $2, phone = $3, phone_tail = $4, organisation = $5, note = $6, categories = $7, station_id = $8, sms_opt_out = $9, updated_at = now()
+        `update call_centre.contacts set name = $2, phone = $3, phone_tail = $4, organisation = $5, note = $6, categories = $7, station_id = $8, sms_opt_out = $9, updated_at = now(),
+           sms_marketing_opt_in = coalesce($10::boolean, sms_marketing_opt_in),
+           sms_opt_in_at = case when coalesce($10::boolean, sms_marketing_opt_in) then coalesce(sms_opt_in_at, now()) end
          where id = $1 returning ${COLS}`, [req.params.id, ...values(c)])
       if (!r.rows[0]) return reply.code(404).send({ error: 'Contact not found' })
       await auditAs(pool, req, 'contact.update', 'contact', req.params.id)

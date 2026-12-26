@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync, FastifyReply } from 'fastify'
-import { smsAudienceSchema, smsCampaignInputSchema, SMS_MAX_RECIPIENTS, type SmsAudience, type SmsCampaign, type SmsCampaignDetail, type SmsPreview } from '@beverly-call/shared'
+import { smsAudienceSchema, smsCampaignInputSchema, SMS_MAX_RECIPIENTS, type SmsAudience, type SmsCampaign, type SmsCampaignDetail, type SmsPreview, smsMarketingOpen } from '@beverly-call/shared'
 import type { AppDeps } from '../app.js'
 import { requireRole } from '../auth/guards.js'
 import { auditAs } from '../audit/audit-request.js'
@@ -12,7 +12,7 @@ const BATCH = 25
 const AT_ONCE = 5
 
 interface Person { phone: string; tail: string; name: string | null }
-interface Resolved { people: Person[]; duplicates: number; optedOut: number; invalid: number }
+interface Resolved { people: Person[]; duplicates: number; optedOut: number; invalid: number; noConsent: number }
 
 const notReady = (reply: FastifyReply, e: unknown): FastifyReply => {
   if (!['42P01', '42703'].includes((e as { code?: string }).code ?? '')) throw e
@@ -30,6 +30,8 @@ export const personalise = (body: string, name: string | null): string => body.r
 export const smsRoutes = ({ env, pool, fetchImpl, provider }: AppDeps): FastifyPluginAsync => async (app) => {
   const lead = requireRole('supervisor', 'admin')
   const carrier = provider ?? createCarrier(env, fetchImpl).provider
+
+  const CLOSED = 'Marketing texts can only go out between 8am and 8pm. Try again then, or press Resume.'
 
   /** Everyone the chosen audience reaches, once each, without those who asked not to be texted. */
   async function resolve(a: SmsAudience): Promise<Resolved> {
@@ -56,17 +58,23 @@ export const smsRoutes = ({ env, pool, fetchImpl, provider }: AppDeps): FastifyP
 
     const out = await pool.query<{ phone_tail: string }>('select phone_tail from call_centre.contacts where sms_opt_out')
     const blocked = new Set(out.rows.map((x) => x.phone_tail))
+    // For marketing, only numbers saved as agreeing count. Everyone else is left out, however they were chosen.
+    const agreed = a.kind === 'marketing'
+      ? new Set((await pool.query<{ phone_tail: string }>('select phone_tail from call_centre.contacts where sms_marketing_opt_in')).rows.map((x) => x.phone_tail))
+      : null
     const seen = new Map<string, Person>()
+    const unasked = new Set<string>()
     let duplicates = 0, optedOut = 0, invalid = 0
     for (const c of candidates) {
       const phone = toE164(c.phone)
       const tail = phoneTail(phone)
       if (!/^\+234\d{10}$/.test(phone)) invalid++
       else if (blocked.has(tail)) optedOut++
+      else if (agreed && !agreed.has(tail)) unasked.add(tail)
       else if (seen.has(tail)) duplicates++
       else seen.set(tail, { phone, tail, name: c.name })
     }
-    return { people: [...seen.values()], duplicates, optedOut, invalid }
+    return { people: [...seen.values()], duplicates, optedOut, invalid, noConsent: unasked.size }
   }
 
   app.post('/sms/preview', { preHandler: lead }, async (req, reply): Promise<SmsPreview | void> => {
@@ -74,7 +82,7 @@ export const smsRoutes = ({ env, pool, fetchImpl, provider }: AppDeps): FastifyP
     if (!body.success) return reply.code(400).send({ error: 'Choose who to send to' })
     try {
       const r = await resolve(body.data)
-      return { recipients: r.people.length, duplicates: r.duplicates, optedOut: r.optedOut, invalid: r.invalid, sample: r.people.slice(0, 5).map((p) => ({ phone: p.phone, name: p.name })), limit: SMS_MAX_RECIPIENTS, ready: carrier.configured }
+      return { recipients: r.people.length, duplicates: r.duplicates, optedOut: r.optedOut, invalid: r.invalid, noConsent: r.noConsent, open: body.data.kind === 'service' || smsMarketingOpen(new Date()), sample: r.people.slice(0, 5).map((p) => ({ phone: p.phone, name: p.name })), limit: SMS_MAX_RECIPIENTS, ready: carrier.configured }
     } catch (e) { return notReady(reply, e) }
   })
 
@@ -116,6 +124,7 @@ export const smsRoutes = ({ env, pool, fetchImpl, provider }: AppDeps): FastifyP
     if (!carrier.configured) return reply.code(503).send({ error: 'SMS is not set up on the phone service yet.' })
     const { title, message, audience, expected } = body.data
     const me = req.session!.user
+    if (audience.kind === 'marketing' && !smsMarketingOpen(new Date())) return reply.code(409).send({ error: CLOSED })
     try {
       const { people } = await resolve(audience)
       if (!people.length) return reply.code(422).send({ error: 'Nobody matches that choice.' })
@@ -149,6 +158,9 @@ export const smsRoutes = ({ env, pool, fetchImpl, provider }: AppDeps): FastifyP
       const m = await campaign(req.params.id)
       if (!m) return reply.code(404).send({ error: 'Message not found' })
       if (m.status !== 'sending') return m
+      // Messages written before there was a kind were not restricted.
+      const marketing = (await pool.query<{ kind: string | null }>(`select audience->>'kind' as kind from call_centre.sms_campaigns where id = $1`, [m.id])).rows[0]?.kind === 'marketing'
+      if (marketing && !smsMarketingOpen(new Date())) return reply.code(409).send({ error: CLOSED })
       const claim = await pool.query<{ id: string; phone: string; phone_tail: string; name: string | null }>(
         `update call_centre.sms_recipients set status = 'sending' where id in (
            select id from call_centre.sms_recipients where campaign_id = $1 and status = 'queued' order by id limit $2 for update skip locked)
@@ -156,9 +168,13 @@ export const smsRoutes = ({ env, pool, fetchImpl, provider }: AppDeps): FastifyP
       // Someone may have opted out since the list was written.
       const out = await pool.query<{ phone_tail: string }>('select phone_tail from call_centre.contacts where sms_opt_out and phone_tail = any($1)', [claim.rows.map((x) => x.phone_tail)])
       const blocked = new Set(out.rows.map((x) => x.phone_tail))
+      const still = marketing
+        ? new Set((await pool.query<{ phone_tail: string }>('select phone_tail from call_centre.contacts where sms_marketing_opt_in and phone_tail = any($1)', [claim.rows.map((x) => x.phone_tail)])).rows.map((x) => x.phone_tail))
+        : null
       for (let i = 0; i < claim.rows.length; i += AT_ONCE) {
         await Promise.all(claim.rows.slice(i, i + AT_ONCE).map(async (p) => {
           if (blocked.has(p.phone_tail)) { await pool.query(`update call_centre.sms_recipients set status = 'skipped', error = 'Opted out' where id = $1`, [p.id]); return }
+          if (still && !still.has(p.phone_tail)) { await pool.query(`update call_centre.sms_recipients set status = 'skipped', error = 'No marketing consent' where id = $1`, [p.id]); return }
           try {
             const r = await carrier.sendSms(p.phone, personalise(m.body, p.name))
             await pool.query(`update call_centre.sms_recipients set status = 'sent', provider_ref = $2, sent_at = now() where id = $1`, [p.id, r.ref])

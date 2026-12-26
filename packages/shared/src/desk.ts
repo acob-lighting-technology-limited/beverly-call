@@ -363,6 +363,8 @@ export const contactSchema = z.object({
   name: z.string().trim().min(1).max(80), phone: z.string().trim().min(7).max(20),
   organisation: z.string().trim().max(80).optional(), note: z.string().trim().max(500).optional(),
   categories: z.array(contactCategorySchema).max(20).default([]), stationId: z.string().trim().max(80).nullish(), smsOptOut: z.boolean().default(false),
+  /** Agreed to receive marketing texts. Left out, a saved contact keeps what it had. */
+  smsMarketingOptIn: z.boolean().optional(),
 })
 /** Rows are checked one by one, so one bad line does not reject the whole sheet. */
 export const contactImportSchema = z.object({ contacts: z.array(z.record(z.string(), z.unknown())).min(1).max(500) })
@@ -370,7 +372,7 @@ export type ContactImportResult = { added: number; existing: number; invalid: nu
 export const dialSchema = z.object({ phone: z.string().trim().min(7).max(20) })
 export type Contact = {
   id: string; name: string; phone: string; organisation: string | null; note: string | null; updatedAt: string
-  categories: string[]; stationId: string | null; smsOptOut: boolean; calls: number; lastCallAt: string | null
+  categories: string[]; stationId: string | null; smsOptOut: boolean; smsMarketingOptIn: boolean; calls: number; lastCallAt: string | null
 }
 export const contactQuerySchema = z.object({
   q: z.string().trim().max(60).default(''), category: z.union([contactCategorySchema, z.literal('')]).default(''), station: z.string().trim().max(80).default(''),
@@ -382,7 +384,14 @@ export type ContactGroups = { total: number; categories: ContactCategory[]; stat
 /* ---- Bulk SMS ---- */
 export const SMS_MAX_RECIPIENTS = 2000
 export const SMS_MAX_LENGTH = 480
+/** A service notice may go to anyone. Marketing only goes to people who agreed to it, and only between these Lagos hours. */
+export const SMS_MARKETING_HOURS = { from: 8, to: 20 } as const
+export const smsMarketingOpen = (at: Date): boolean => {
+  const hour = (at.getUTCHours() + 1) % 24 // Lagos is UTC+1 all year
+  return hour >= SMS_MARKETING_HOURS.from && hour < SMS_MARKETING_HOURS.to
+}
 export const smsAudienceSchema = z.object({
+  kind: z.enum(['service', 'marketing']).default('marketing'),
   /** Everyone in the contact book in these categories. */
   categories: z.array(contactCategorySchema).max(40).default([]),
   /** Contacts filed under these mini grid stations. */
@@ -398,7 +407,7 @@ export const smsCampaignInputSchema = z.object({
   /** The number of people the sender was shown and confirmed. */
   expected: z.number().int().min(1),
 })
-export type SmsPreview = { recipients: number; duplicates: number; optedOut: number; invalid: number; sample: { phone: string; name: string | null }[]; limit: number; ready: boolean }
+export type SmsPreview = { recipients: number; duplicates: number; optedOut: number; invalid: number; noConsent: number; open: boolean; sample: { phone: string; name: string | null }[]; limit: number; ready: boolean }
 export type SmsCampaign = { id: string; title: string; body: string; status: 'sending' | 'done' | 'cancelled'; by: string; createdAt: string; total: number; sent: number; failed: number; queued: number }
 export type SmsCampaignDetail = SmsCampaign & { recipients: { phone: string; name: string | null; status: string; error: string | null }[] }
 /** How many text messages one SMS is billed as. Anything outside the basic alphabet (emoji, some accents) halves the room. */

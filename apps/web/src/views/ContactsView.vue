@@ -123,10 +123,11 @@ const settingsOpen = ref(false)
               <span class="cx-text">
                 <b translate="no">{{ c.name }}</b>
                 <small translate="no">{{ show(c.phone) }}<template v-if="c.organisation"> · {{ c.organisation }}</template></small>
-                <span v-if="c.categories.length || c.smsOptOut" class="cx-tags">
+                <span v-if="c.categories.length || c.smsOptOut || c.smsMarketingOptIn" class="cx-tags">
                   <i v-for="l in categoryLabelList(c.categories, categories)" :key="l" translate="no">{{ l }}</i>
                   <i v-if="c.stationId" class="st" translate="no">{{ c.stationId }}</i>
                   <i v-if="c.smsOptOut" class="off">No SMS</i>
+          <i v-else-if="c.smsMarketingOptIn">Marketing OK</i>
                 </span>
               </span>
             </button>
@@ -145,10 +146,11 @@ const settingsOpen = ref(false)
           <div class="cx-text"><b translate="no">{{ open.name }}</b><small translate="no">{{ show(open.phone) }}</small><small v-if="open.organisation" translate="no">{{ open.organisation }}</small></div>
           <button aria-label="Copy number" title="Copy number" class="cx-copy" @click="copy(open.phone)"><Icon name="copy" /></button>
         </div>
-        <div v-if="open.categories.length || open.stationId || open.smsOptOut" class="cx-tags">
+        <div v-if="open.categories.length || open.stationId || open.smsOptOut || open.smsMarketingOptIn" class="cx-tags">
           <i v-for="l in categoryLabelList(open.categories, categories)" :key="l" translate="no">{{ l }}</i>
           <i v-if="open.stationId" class="st" translate="no">{{ open.stationId }}</i>
           <i v-if="open.smsOptOut" class="off">No SMS</i>
+          <i v-else-if="open.smsMarketingOptIn">Marketing OK</i>
         </div>
         <p v-if="open.note" class="cx-notes" translate="no">{{ open.note }}</p>
         <h3>Calls<template v-if="history?.total"> ({{ history.total }})</template></h3>

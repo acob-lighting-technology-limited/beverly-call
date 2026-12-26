@@ -43,21 +43,21 @@ async function remove(c: ContactCategory): Promise<void> {
 /* ---- spreadsheet ---- */
 const busy = ref(false)
 const result = ref('')
-const HEAD = ['Name', 'Phone', 'Organisation', 'Categories', 'Station', 'Note']
+const HEAD = ['Name', 'Phone', 'Organisation', 'Categories', 'Station', 'Note', 'Marketing consent']
 async function exportAll(): Promise<void> {
   busy.value = true
   try {
     const rows: unknown[][] = []
     for (let offset = 0; ; offset += 500) {
       const page = await api<ContactPage>(`/contacts?limit=500&offset=${offset}`)
-      rows.push(...page.contacts.map((c) => [c.name, c.phone, c.organisation, categoryLabelList(c.categories, categories.value).join('; '), c.stationId, c.note]))
+      rows.push(...page.contacts.map((c) => [c.name, c.phone, c.organisation, categoryLabelList(c.categories, categories.value).join('; '), c.stationId, c.note, c.smsMarketingOptIn ? 'yes' : '']))
       if (offset + page.contacts.length >= page.total || !page.contacts.length) break
     }
     downloadCsv('contacts', HEAD, rows)
   } catch (e) { failed(e, 'Could not export the contacts') }
   finally { busy.value = false }
 }
-const template = (): void => downloadCsv('contacts-template', HEAD, [['Ada Obi', '08030000000', 'Example Ltd', categories.value.slice(0, 2).map((c) => c.label).join('; '), '', '']])
+const template = (): void => downloadCsv('contacts-template', HEAD, [['Ada Obi', '08030000000', 'Example Ltd', categories.value.slice(0, 2).map((c) => c.label).join('; '), '', '', '']])
 
 async function importFile(e: Event): Promise<void> {
   const input = e.target as HTMLInputElement

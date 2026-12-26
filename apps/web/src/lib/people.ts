@@ -37,18 +37,19 @@ export function parseCsv(text: string): string[][] {
   return rows.filter((r) => r.some(Boolean))
 }
 
-export interface ImportRow { name: string; phone: string; organisation?: string; note?: string; categories: string[]; stationId?: string }
+export interface ImportRow { name: string; phone: string; organisation?: string; note?: string; categories: string[]; stationId?: string; smsMarketingOptIn?: true }
 /** Turns a sheet with a header row into contacts. Categories are matched by name; several are separated with ; or |. */
 export function rowsToContacts(rows: string[][], categories: { id: string; label: string }[]): ImportRow[] | null {
   const head = (rows[0] ?? []).map((h) => h.toLowerCase())
   const col = (...names: string[]): number => head.findIndex((h) => names.some((n) => h.includes(n)))
   const name = col('name'), phone = col('phone', 'number', 'mobile')
   if (name < 0 || phone < 0) return null
-  const org = col('organisation', 'organization', 'company'), note = col('note'), cat = col('categor', 'service'), station = col('station')
+  const org = col('organisation', 'organization', 'company'), note = col('note'), cat = col('categor', 'service'), station = col('station'), consent = col('marketing', 'consent')
   const byLabel = new Map(categories.map((c) => [c.label.toLowerCase(), c.id]))
   return rows.slice(1).map((r) => ({
     name: r[name] ?? '', phone: (r[phone] ?? '').replace(/^'/, ''),
     organisation: r[org] || undefined, note: r[note] || undefined, stationId: r[station] || undefined,
     categories: (r[cat] ?? '').split(/[;|]/).map((x) => byLabel.get(x.trim().toLowerCase())).filter((x): x is string => !!x),
+    ...(/^(yes|y|true|1)$/i.test(r[consent] ?? '') ? { smsMarketingOptIn: true as const } : {}),
   }))
 }
